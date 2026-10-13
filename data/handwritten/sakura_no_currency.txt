@@ -1,0 +1,12 @@
+Sakura Precision
+Tokyo, Japan
+
+#! Invoice
+Invoice No.: 88213
+Issue date: 2026/09/03
+Terms: due in 45 days
+
+Precision pin, 3mm          1000 pcs           60,000
+Sub-total                                       60,000
+Consumption tax (10%)                            6,000
+Total                                           66,000

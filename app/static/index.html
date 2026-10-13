@@ -1,0 +1,137 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Invoice field extraction</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect x='2' y='1' width='12' height='14' rx='1' fill='%23fff' stroke='%23333'/%3E%3Cpath d='M5 5h6M5 8h6M5 11h4' stroke='%23333'/%3E%3C/svg%3E">
+<style>
+  :root {
+    --bg: #fafafa; --fg: #1d1d1f; --muted: #5f6368; --line: #d6d6d6;
+    --panel: #ffffff; --warn-bg: #fff7e0; --warn-fg: #6b4e00; --accent: #1a5fb4; --accent-fg: #ffffff;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #17181a; --fg: #e8e8e8; --muted: #a0a4a8; --line: #3a3c40;
+      --panel: #202225; --warn-bg: #3a3014; --warn-fg: #f2d78a; --accent: #8ab4f8; --accent-fg: #10213d;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--fg);
+    font: 15px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  }
+  main { max-width: 760px; margin: 0 auto; padding: 32px 16px 64px; }
+  h1 { font-size: 22px; margin: 0 0 4px; }
+  p.lead { color: var(--muted); margin: 0 0 24px; }
+  form {
+    display: flex; flex-wrap: wrap; gap: 12px; align-items: center;
+    padding: 16px; background: var(--panel); border: 1px solid var(--line); border-radius: 6px;
+  }
+  input[type=file] { flex: 1 1 260px; min-width: 0; }
+  button {
+    padding: 8px 18px; border-radius: 4px; border: 1px solid var(--accent);
+    background: var(--accent); color: var(--accent-fg); font: inherit; cursor: pointer;
+  }
+  button:disabled { opacity: .6; cursor: default; }
+  #status { color: var(--muted); margin: 16px 0 0; min-height: 1.5em; }
+  table { width: 100%; border-collapse: collapse; margin-top: 16px; background: var(--panel); }
+  th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { font-weight: 600; width: 34%; }
+  td.conf { width: 90px; text-align: right; color: var(--muted); font-variant-numeric: tabular-nums; }
+  td.null { color: var(--muted); font-style: italic; }
+  ul.warnings { margin: 16px 0 0; padding: 12px 12px 12px 32px; background: var(--warn-bg); color: var(--warn-fg); border-radius: 4px; }
+  details { margin-top: 16px; }
+  pre { overflow-x: auto; padding: 12px; background: var(--panel); border: 1px solid var(--line); border-radius: 4px; font-size: 13px; }
+  .hidden { display: none; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Invoice field extraction</h1>
+  <p class="lead">Upload a supplier invoice PDF with a text layer. The service returns vendor, invoice number,
+    dates, currency and amounts, each with a confidence between 0 and 1.</p>
+
+  <form id="form">
+    <input type="file" id="file" name="file" accept="application/pdf,.pdf" required>
+    <button type="submit" id="go">Extract</button>
+  </form>
+  <p id="status" role="status"></p>
+
+  <section id="result" class="hidden">
+    <table>
+      <thead><tr><th>Field</th><td><b>Value</b></td><td class="conf"><b>Confidence</b></td></tr></thead>
+      <tbody id="rows"></tbody>
+    </table>
+    <ul id="warnings" class="warnings hidden"></ul>
+    <details>
+      <summary>Raw JSON response</summary>
+      <pre id="raw"></pre>
+    </details>
+  </section>
+</main>
+<script>
+  const FIELDS = ["vendor", "invoice_number", "invoice_date", "due_date", "currency", "subtotal", "tax", "total"];
+  const form = document.getElementById("form");
+  const status = document.getElementById("status");
+  const go = document.getElementById("go");
+
+  form.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const file = document.getElementById("file").files[0];
+    if (!file) return;
+    const body = new FormData();
+    body.append("file", file);
+    go.disabled = true;
+    status.textContent = "Reading " + file.name + " ...";
+    document.getElementById("result").classList.add("hidden");
+    try {
+      const started = performance.now();
+      const res = await fetch("/extract", { method: "POST", body });
+      const data = await res.json();
+      if (!res.ok) {
+        // FastAPI sends a string for our own errors and a list for validation errors.
+        const detail = Array.isArray(data.detail) ? data.detail.map(d => d.msg).join("; ") : data.detail;
+        status.textContent = "Error " + res.status + ": " + (detail || "request failed");
+        return;
+      }
+      status.textContent = file.name + " read in " + Math.round(performance.now() - started) + " ms.";
+      show(data);
+    } catch (err) {
+      status.textContent = "Could not reach the service: " + err.message;
+    } finally {
+      go.disabled = false;
+    }
+  });
+
+  function show(data) {
+    const rows = document.getElementById("rows");
+    rows.replaceChildren();
+    for (const name of FIELDS) {
+      const tr = document.createElement("tr");
+      const th = document.createElement("th");
+      th.textContent = name;
+      const value = document.createElement("td");
+      const v = data[name];
+      value.textContent = v === null ? "null" : String(v);
+      if (v === null) value.className = "null";
+      const conf = document.createElement("td");
+      conf.className = "conf";
+      conf.textContent = (data.confidence?.[name] ?? 0).toFixed(2);
+      tr.append(th, value, conf);
+      rows.append(tr);
+    }
+    const warnings = document.getElementById("warnings");
+    warnings.replaceChildren();
+    for (const w of data.warnings || []) {
+      const li = document.createElement("li");
+      li.textContent = w;
+      warnings.append(li);
+    }
+    warnings.classList.toggle("hidden", !(data.warnings || []).length);
+    document.getElementById("raw").textContent = JSON.stringify(data, null, 2);
+    document.getElementById("result").classList.remove("hidden");
+  }
+</script>
+</body>
+</html>

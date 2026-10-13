@@ -1,0 +1,18 @@
+#! PINECREST PACKAGING PVT. LTD.
+Plot 41, MIDC Bhosari, Pune 411026, Maharashtra, India   GSTIN: 27AABCP1234C1Z9
+
+Tax Invoice                                  Original for Recipient
+
+Invoice No : PCP/26-27/0193        Invoice Date : 03-Sep-2026
+Due Date   : 18-Sep-2026           Place of Supply : Maharashtra (27)
+
+Bill To: Bruviti Services Pvt Ltd, EON IT Park, Kharadi, Pune
+
+#   Item                         HSN      Qty     Rate          Amount
+1   5-ply carton 450x300x300     4819     2000    52.00     1,04,000.00
+2   BOPP tape 48mm x 65m         3919      500    38.00       19,000.00
+
+Taxable Amount                                           ₹1,23,000.00
+CGST 9%                                                     ₹11,070.00
+SGST 9%                                                     ₹11,070.00
+Total Amount                                             ₹1,45,140.00

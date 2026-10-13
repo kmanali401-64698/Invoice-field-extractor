@@ -1,0 +1,15 @@
+KESTREL COMPONENTS, INC.
+880 Industrial Pkwy · Dayton, OH 45402 · (937) 555-0142
+
+INVOICE DATE   INVOICE #     CUSTOMER ID   DUE DATE
+09/15/2026     KC-0388       BRU-01        10/03/2026
+
+SHIP TO: Bruviti Services Pvt Ltd, Pune, India
+
+QTY   PART NO        DESCRIPTION                   UNIT      EXT
+ 6    6204-2RS       Deep groove bearing          12.40     74.40
+ 2    A-42           V-belt                       15.70     31.40
+
+                                      SUBTOTAL            105.80
+                                      TAX (OH 7.25%)        7.67
+                                      PLEASE PAY        USD 113.47

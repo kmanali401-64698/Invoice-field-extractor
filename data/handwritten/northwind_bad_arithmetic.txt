@@ -1,0 +1,12 @@
+Northwind Traders
+Bristol, UK
+
+#! INVOICE
+Invoice number NW-1107
+Invoice date 7 October 2026
+Payment due 6 November 2026
+
+Goods                                   500.00
+Subtotal                                500.00
+VAT 20%                                 100.00
+Total payable                     £   610.00

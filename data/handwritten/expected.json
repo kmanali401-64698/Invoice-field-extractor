@@ -1,0 +1,17 @@
+{
+  "northwind_1042": {"vendor": "Northwind Traders", "invoice_number": "NW-1042", "invoice_date": "2026-09-03", "due_date": "2026-10-03", "currency": "GBP", "subtotal": 361.6, "tax": 72.32, "total": 433.92},
+  "kestrel_0311": {"vendor": "Kestrel Components", "invoice_number": "KC-0311", "invoice_date": "2026-09-03", "due_date": "2026-10-03", "currency": "USD", "subtotal": 225.8, "tax": 16.37, "total": 242.17},
+  "unknown_vendor": {"vendor": "unknown", "invoice_number": "7781", "invoice_date": "2026-08-21", "due_date": null, "currency": "INR", "subtotal": 12000.0, "tax": 2160.0, "total": 14160.0},
+  "blueharbor_us_spelling": {"vendor": "Blue Harbour Logistics", "invoice_number": "BHL-55120", "invoice_date": "2026-08-21", "due_date": "2026-09-04", "currency": "GBP", "subtotal": 1250.0, "tax": 250.0, "total": 1500.0},
+  "meridian_german": {"vendor": "Meridian Industrial", "invoice_number": "2026-0457", "invoice_date": "2026-09-03", "due_date": "2026-10-03", "currency": "EUR", "subtotal": 1234.5, "tax": 234.56, "total": 1469.06},
+  "sakura_yen": {"vendor": "Sakura Precision", "invoice_number": "SP-20931", "invoice_date": "2026-09-03", "due_date": "2026-10-31", "currency": "JPY", "subtotal": 197000.0, "tax": 19700.0, "total": 216700.0},
+  "pinecrest_gst": {"vendor": "Pinecrest Packaging", "invoice_number": "PCP/26-27/0193", "invoice_date": "2026-09-03", "due_date": "2026-09-18", "currency": "INR", "subtotal": 123000.0, "tax": 22140.0, "total": 145140.0},
+  "kestrel_header_row": {"vendor": "Kestrel Components", "invoice_number": "KC-0388", "invoice_date": "2026-09-15", "due_date": "2026-10-03", "currency": "USD", "subtotal": 105.8, "tax": 7.67, "total": 113.47},
+  "northwind_delivery_note": {"vendor": "Northwind Traders", "invoice_number": null, "invoice_date": null, "due_date": null, "currency": null, "subtotal": null, "tax": null, "total": null},
+  "meridian_quotation": {"vendor": "Meridian Industrial", "invoice_number": null, "invoice_date": null, "due_date": null, "currency": null, "subtotal": null, "tax": null, "total": null},
+  "pinecrest_statement": {"vendor": "Pinecrest Packaging", "invoice_number": null, "invoice_date": null, "due_date": null, "currency": null, "subtotal": null, "tax": null, "total": null},
+  "northwind_bad_arithmetic": {"vendor": "Northwind Traders", "invoice_number": "NW-1107", "invoice_date": "2026-10-07", "due_date": "2026-11-06", "currency": "GBP", "subtotal": 500.0, "tax": 100.0, "total": 610.0},
+  "sakura_no_currency": {"vendor": "Sakura Precision", "invoice_number": "88213", "invoice_date": "2026-09-03", "due_date": "2026-10-18", "currency": "JPY", "subtotal": 60000.0, "tax": 6000.0, "total": 66000.0},
+  "blueharbour_terms_conflict": {"vendor": "Blue Harbour Logistics", "invoice_number": "BHL-60017", "invoice_date": "2026-10-02", "due_date": "2026-11-15", "currency": "GBP", "subtotal": 2750.0, "tax": 550.0, "total": 3300.0},
+  "kestrel_typo_on_receipt": {"vendor": "Kestrel Components", "invoice_number": "40021-B", "invoice_date": "2026-09-03", "due_date": "2026-09-03", "currency": "USD", "subtotal": 1035.0, "tax": 0.0, "total": 1035.0}
+}

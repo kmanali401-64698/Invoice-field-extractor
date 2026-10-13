@@ -1,0 +1,16 @@
+NORTHWIND TRADERS LTD
+14 Quay Street, Bristol BS1 4DB, United Kingdom
+
+#! DELIVERY NOTE
+
+Delivery Note No:  DN-7731
+Invoice No:        NW-1042
+Date:              04/09/2026
+Deliver to:        Bruviti Services Pvt Ltd
+
+Item                          Qty
+Pallet wrap, 500mm             12
+Corrugated boxes, large        40
+Packing tape, brown            24
+
+Received in good condition by: ____________________

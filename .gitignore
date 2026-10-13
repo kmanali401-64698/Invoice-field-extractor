@@ -1,0 +1,14 @@
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+venv/
+.env
+
+# Generated on demand by scripts/generate.py; reproducible from the seed.
+data/generated/
+
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

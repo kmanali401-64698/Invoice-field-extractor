@@ -1,0 +1,20 @@
+SHREE GANESH ELECTRICALS
+Shop 12, Laxmi Road, Pune 411030
+GSTIN 27ABCDE1234F1Z5
+
+#! TAX INVOICE
+
+Invoice No. 7781                         Date: 21/08/2026
+
+Buyer: Bruviti Services Pvt Ltd, Kharadi, Pune
+
+Sr  Description                    HSN     Qty    Rate      Amount
+1   LED panel 2x2 40W              9405     20    450.00    9,000.00
+2   MCB 32A double pole            8536     10    300.00    3,000.00
+
+                                   Taxable Value       12,000.00
+                                   CGST @ 9%            1,080.00
+                                   SGST @ 9%            1,080.00
+                                   Invoice Total (INR) 14,160.00
+
+Amount in words: Rupees Fourteen Thousand One Hundred Sixty Only

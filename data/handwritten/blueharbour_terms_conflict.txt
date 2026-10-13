@@ -1,0 +1,14 @@
+Blue Harbour Logistics Ltd | Liverpool | VAT Reg GB 998 1234 56
+
+#! INVOICE   BHL-60017
+
+Invoice date:   02/10/2026
+Terms:          Net 30
+Due date:       15/11/2026
+
+Storage, September 2026                        2,400.00
+Handling                                         350.00
+
+Sub total                                    2,750.00
+VAT                                            550.00
+Amount due                               GBP 3,300.00

@@ -1,0 +1,10 @@
+# Runtime
+fastapi>=0.115,<1
+uvicorn>=0.30,<1
+python-multipart>=0.0.9
+pdfplumber>=0.11,<0.12
+
+# Tests and the synthetic-invoice generator
+pytest>=8
+httpx>=0.27
+fpdf2>=2.8,<3

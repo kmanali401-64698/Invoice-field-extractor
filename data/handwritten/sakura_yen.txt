@@ -1,0 +1,17 @@
+SAKURA PRECISION K.K.
+2-8-1 Shibaura, Minato-ku, Tokyo 108-0023 JAPAN
+Registration No. T1234567890123
+
+#! INVOICE
+
+To: Bruviti Services Pvt Ltd                    No.     SP-20931
+                                                Date    2026.09.03
+                                                Due     2026.10.31
+
+Item                        Qty      Unit price          Amount
+Ground shaft, 20mm h6        40          ¥3,800       ¥152,000
+Collar, SUS303              100            ¥450        ¥45,000
+
+                                   Subtotal             ¥197,000
+                                   Consumption Tax 10%   ¥19,700
+                                   Amount Billed        ¥216,700
