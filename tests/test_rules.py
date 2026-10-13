@@ -1,5 +1,7 @@
 """The business rules in Appendix O and the brief's date rule, on small text invoices."""
 
+from pathlib import Path
+
 import pytest
 
 from app.extract import extract
@@ -462,3 +464,143 @@ def test_terms_warning_has_no_dot_leaders():
             "Payment ............. 14 days from date of invoice\nTotal GBP 1.00")
     assert r["due_date"] == "2026-09-04"
     assert not any(".." in w for w in r["warnings"])
+
+
+# --- unknown amount labels on invoices whose totals do not add up --------------
+# (the four misses in the generated set, seed 505: an O2 arithmetic fault plus a
+#  label outside the vocabulary, e.g. "Net payable", "Value of goods")
+
+
+def test_unknown_total_label_below_tax_is_returned_as_printed_with_warnings():
+    r = run("""
+Kestrel Components Inc
+Invoice #: KC-1
+Date: 10/14/2026
+Goods total      $23,198.60
+Tax               $2,058.88
+Net payable      $25,256.98
+""")
+    assert (r["subtotal"], r["tax"], r["total"]) == (23198.6, 2058.88, 25256.98)
+    assert any("not the printed total" in w for w in r["warnings"])
+    assert any("total label was not recognised" in w for w in r["warnings"])
+    assert r["confidence"]["total"] < 0.3
+
+
+def test_unknown_subtotal_label_above_tax_is_returned_as_printed():
+    r = run("""
+Sakura Precision KK
+Invoice No.: SP-1
+Invoice date: 2026/09/03
+Value of goods       1,956,502
+Tax (10%)              195,650
+Amount Payable   JPY 2,152,162
+""")
+    assert (r["subtotal"], r["tax"], r["total"]) == (1956502.0, 195650.0, 2152162.0)
+    assert any("subtotal label was not recognised" in w for w in r["warnings"])
+
+
+def test_totals_grid_with_unknown_label_and_faulty_arithmetic():
+    r = run("""
+Acme Office Supplies Pvt Ltd
+Invoice No: AC-9
+Invoice Date: 03/09/2026
+Description      Qty      Rate     Line Total
+Paper A4          10    1261.41      12614.12
+Net Total      CGST @ 9%      SGST @ 9%      Net payable
+12614.12       1135.27        1135.27        INR 14885.66
+""")
+    assert (r["subtotal"], r["tax"], r["total"]) == (12614.12, 2270.54, 14885.66)
+    assert any("not the printed total" in w for w in r["warnings"])
+
+
+def test_unlabelled_amount_not_directly_after_tax_is_not_taken():
+    # "Amount paid" is not next to the tax line, and the totals do not add up.
+    r = run("""
+Kestrel Components Inc
+Invoice #: KC-2
+Date: 10/14/2026
+Goods total      $100.00
+Tax                $7.25
+Thank you for your business
+Amount paid       $50.00
+""")
+    assert r["total"] is None
+
+
+def test_unlabelled_amount_needs_the_other_two_labelled():
+    # Only the tax is labelled: two unknown amounts that do not add up stay empty.
+    r = run("""
+Kestrel Components Inc
+Invoice #: KC-3
+Date: 10/14/2026
+Value of goods    $100.00
+Tax                 $7.25
+Net payable       $110.00
+""")
+    assert r["subtotal"] is None and r["total"] is None
+    assert r["tax"] == 7.25
+
+
+def test_zero_tax_invoice_with_unknown_labels_keeps_subtotal_and_total():
+    # Seed 606 miss: subtotal and total are the same value on different lines.
+    r = run("""
+Kestrel Components Inc
+Invoice #: KC-4
+Date: 10/14/2026
+Description          Qty     Rate    Line Total
+Handling charges       6   438.09       2628.54
+Shipping              42   436.27      18323.34
+Bubble wrap roll      14   446.08       6245.12
+Value of goods            27197.00
+Tax (0%)                      0.00
+Amount owing          USD 27197.00
+""")
+    assert (r["subtotal"], r["tax"], r["total"]) == (27197.0, 0.0, 27197.0)
+    assert not any("not the printed total" in w for w in r["warnings"])
+
+
+# --- one PDF holding two invoices (Appendix N prints Northwind then Kestrel) --
+
+_HW = Path(__file__).parent.parent / "data" / "handwritten"
+TWO_INVOICES = (_HW / "northwind_1042.txt").read_text("utf-8") + "\n\n" + (_HW / "kestrel_0311.txt").read_text("utf-8")
+SEVERAL = "names more than one known supplier"
+
+
+def test_two_invoices_in_one_document_are_flagged_not_presented_as_one():
+    # The reported failure: vendor and number came from Northwind, the totals
+    # and currency from Kestrel, with full confidence and no hint of the mix.
+    r = run(TWO_INVOICES)
+    warning = next(w for w in r["warnings"] if SEVERAL in w)
+    assert "Northwind Traders" in warning and "Kestrel Components" in warning
+    assert all(c <= 0.5 for c in r["confidence"].values())
+
+
+@pytest.mark.parametrize(
+    ("name", "vendor", "number", "currency", "total"),
+    [("kestrel_0311", "Kestrel Components", "KC-0311", "USD", 242.17),
+     ("northwind_1042", "Northwind Traders", "NW-1042", "GBP", 433.92)],
+)
+def test_each_appendix_n_invoice_on_its_own_is_correct_and_not_flagged(name, vendor, number, currency, total):
+    r = run((_HW / f"{name}.txt").read_text("utf-8"))
+    assert (r["vendor"], r["invoice_number"], r["currency"], r["total"]) == (vendor, number, currency, total)
+    assert not any(SEVERAL in w for w in r["warnings"])
+    assert not any("differs from the vendor's usual" in w for w in r["warnings"])
+
+
+def test_known_vendor_as_the_customer_is_not_a_second_supplier():
+    r = run("""
+Northwind Traders Ltd
+Invoice No: NW-77
+Invoice Date: 14/10/2026
+Bill to:   Kestrel Components Inc
+           Dayton OH
+Total GBP 10.00
+""")
+    assert r["vendor"] == "Northwind Traders"
+    assert not any(SEVERAL in w for w in r["warnings"])
+
+
+def test_look_alike_company_name_is_not_a_second_supplier():
+    r = run("Northwind Traders Ltd\nInvoice No: NW-78\nInvoice Date: 14/10/2026\n"
+            "Delivered by Northgate Supplies Ltd\nTotal GBP 10.00")
+    assert not any(SEVERAL in w for w in r["warnings"])

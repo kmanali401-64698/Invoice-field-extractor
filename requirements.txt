@@ -3,6 +3,9 @@ fastapi>=0.115,<1
 uvicorn>=0.30,<1
 python-multipart>=0.0.9
 pdfplumber>=0.11,<0.12
+# OCR for scanned pages. Also needs the Tesseract program (see README);
+# without it the service still runs and reads every PDF with a text layer.
+pytesseract>=0.3.10,<0.4
 
 # Tests and the synthetic-invoice generator
 pytest>=8

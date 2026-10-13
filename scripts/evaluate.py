@@ -18,9 +18,14 @@ from app.layout import read_pdf
 
 
 def score(predicted: dict, expected: dict) -> dict[str, bool]:
+    """Exact match for each field the ground truth gives a value for (null
+    included). A field missing from the ground truth is not scored, so a
+    gap in the labels can never count as a correct answer."""
     out = {}
     for f in FIELDS:
-        p, e = predicted.get(f), expected.get(f)
+        if f not in expected:
+            continue
+        p, e = predicted.get(f), expected[f]
         if isinstance(p, float) or isinstance(e, float):
             out[f] = p is not None and e is not None and round(float(p), 2) == round(float(e), 2)
         else:
@@ -35,8 +40,15 @@ def load_dir(folder: Path):
             row = json.loads(line)
             yield row["file"], (folder / row["file"]).read_bytes(), row["expected"], row.get("meta", {})
         return
-    for name, answer in load_answers(folder).items():
+    answers = load_answers(folder)
+    for pdf in sorted(folder.glob("*.pdf")):
+        if pdf.stem not in answers:
+            print(f"not scored (no ground truth): {pdf.name}")
+    for name, answer in answers.items():
         pdf = folder / f"{name}.pdf"
+        if not pdf.exists():
+            print(f"not scored (ground truth but no PDF): {pdf.name}")
+            continue
         yield pdf.name, pdf.read_bytes(), answer, {}
 
 
@@ -60,6 +72,7 @@ def load_answers(folder: Path) -> dict[str, dict]:
 
 def run(samples, show: int = 25) -> dict[str, float]:
     per_field = defaultdict(int)
+    scored = defaultdict(int)  # how many documents had ground truth for each field
     by_meta: dict[tuple[str, str], list[int]] = defaultdict(lambda: [0, 0])
     failures = []
     n, slowest = 0, 0.0
@@ -71,17 +84,21 @@ def run(samples, show: int = 25) -> dict[str, float]:
         n += 1
         for f, ok in result.items():
             per_field[f] += ok
+            scored[f] += 1
+        for f in FIELDS:
+            if f not in result:
+                print(f"  {name}: no ground truth for {f}; not scored")
         hits = sum(result.values())
         for key in ("layout", "lang", "date_style", "amount_style", "currency_mode", "due_mode", "kind"):
             if key in meta:
                 cell = by_meta[(key, str(meta[key]))]
                 cell[0] += hits
-                cell[1] += len(FIELDS)
+                cell[1] += len(result)
         for key in ("holdout_labels", "vendor_variant", "arith_error", "distractor_date", "known"):
             if key in meta:
                 cell = by_meta[(key, "yes" if meta[key] is True or isinstance(meta[key], list) else str(meta[key]))]
                 cell[0] += hits
-                cell[1] += len(FIELDS)
+                cell[1] += len(result)
         for f, ok in result.items():
             if not ok:
                 failures.append((name, f, predicted.get(f), expected.get(f), meta))
@@ -90,22 +107,26 @@ def run(samples, show: int = 25) -> dict[str, float]:
         print("no labelled documents found")
         return {}
     print(f"\n{n} documents, slowest {slowest * 1000:.0f} ms\n")
-    print(f"{'field':<16}{'accuracy':>9}")
+    print(f"{'field':<16}{'accuracy':>9}{'correct':>12}")
     for f in FIELDS:
-        print(f"{f:<16}{per_field[f] / n:>9.1%}")
-    overall = sum(per_field.values()) / (n * len(FIELDS))
-    print(f"{'ALL FIELDS':<16}{overall:>9.1%}")
+        if scored[f]:
+            print(f"{f:<16}{per_field[f] / scored[f]:>9.1%}{f'{per_field[f]}/{scored[f]}':>12}")
+        else:
+            print(f"{f:<16}{'n/a':>9}{'not scored':>12}")
+    total_scored = sum(scored.values())
+    overall = sum(per_field.values()) / total_scored if total_scored else 0.0
+    print(f"{'ALL FIELDS':<16}{overall:>9.1%}{f'{sum(per_field.values())}/{total_scored}':>12}")
 
     print("\nfield accuracy by variation (fields correct / fields scored)")
     for (key, val), (ok, total) in sorted(by_meta.items()):
-        print(f"  {key:<16}{val:<22}{ok / total:>7.1%}  ({total // len(FIELDS)} docs)")
+        print(f"  {key:<16}{val:<22}{ok / total:>7.1%}  ({total} fields)")
 
     if failures and show:
         print(f"\nfirst {min(show, len(failures))} of {len(failures)} misses:")
         for name, f, p, e, meta in failures[:show]:
             hint = meta.get("labels", {}) if meta else {}
             print(f"  {name:<34}{f:<15} got {p!r:<26} want {e!r}  {hint if f != 'vendor' else meta.get('vendor_variant', '')}")
-    return {f: per_field[f] / n for f in FIELDS} | {"overall": overall}
+    return {f: per_field[f] / scored[f] for f in FIELDS if scored[f]} | {"overall": overall}
 
 
 def main() -> None:

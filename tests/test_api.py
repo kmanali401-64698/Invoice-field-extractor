@@ -160,3 +160,42 @@ def test_p20_through_the_api():
     ])).json()
     assert body["total"] == 1234.56
     assert body["currency"] == "EUR"
+
+
+def test_two_invoices_in_one_pdf_through_the_api():
+    from scripts.render_text import render
+
+    both = (HANDWRITTEN / "northwind_1042.txt").read_text("utf-8") + "\n\n" + \
+        (HANDWRITTEN / "kestrel_0311.txt").read_text("utf-8")
+    body = post(render(both)).json()
+    assert any("more than one known supplier" in w for w in body["warnings"])
+    assert all(c <= 0.5 for c in body["confidence"].values())
+    # The single-invoice PDFs are unaffected.
+    for name in ("kestrel_0311", "northwind_1042"):
+        single = post((HANDWRITTEN / f"{name}.pdf").read_bytes()).json()
+        assert all(single[f] == v for f, v in EXPECTED[name].items())
+        assert not any("more than one known supplier" in w for w in single["warnings"])
+
+
+# --- request isolation and error hygiene -----------------------------------------
+
+
+def test_requests_do_not_leak_into_each_other():
+    """Alternate between invoices: each answer must depend only on its own file."""
+    order = ["kestrel_0311", "northwind_1042", "sakura_yen", "kestrel_0311", "meridian_quotation",
+             "northwind_1042", "unknown_vendor", "kestrel_0311"]
+    for name in order:
+        body = post((HANDWRITTEN / f"{name}.pdf").read_bytes()).json()
+        wrong = {f: (body[f], v) for f, v in EXPECTED[name].items() if body[f] != v}
+        assert not wrong, name
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [b"", b"not a pdf", b"%PDF-1.7\n garbage", b"%PDF-1.4\n%%EOF"],
+)
+def test_error_responses_hide_internals(payload):
+    r = post(payload, "x.pdf")
+    text = r.text
+    assert "Traceback" not in text and 'File "' not in text
+    assert "site-packages" not in text and r"\Users" not in text and "/app/" not in text

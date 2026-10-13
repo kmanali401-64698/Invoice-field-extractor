@@ -8,6 +8,7 @@ normalised form and allows small edit distances.
 import re
 from dataclasses import dataclass
 from difflib import SequenceMatcher
+from functools import lru_cache
 
 
 @dataclass(frozen=True)
@@ -64,17 +65,35 @@ def _windows(tokens: list[str], n: int):
             yield tokens[i : i + size]
 
 
+# One matcher per canonical name: SequenceMatcher indexes its second string
+# once, so reusing it is much cheaper than building a new one per window.
+# (Not thread-safe; fine here because the async /extract endpoint runs
+# extraction on the single event-loop thread.)
+_MATCHERS = {v.name: SequenceMatcher(None, "", _CANON[v.name], autojunk=False) for v in VENDORS}
+
+
+@lru_cache(maxsize=4096)
 def match_line(text: str) -> tuple[Vendor, float] | None:
+    """The vendor whose name best matches some run of words in `text`, if
+    any scores at least MATCH_THRESHOLD (weaker matches are never used)."""
     tokens = normalise(text)
     best: tuple[Vendor, float] | None = None
     for v in VENDORS:
         target = _CANON[v.name]
+        matcher = _MATCHERS[v.name]
         for window in _windows(tokens, _CANON_LEN[v.name]):
             joined = "".join(window)
             if not joined or abs(len(joined) - len(target)) > 4:
                 continue
-            score = SequenceMatcher(None, joined, target).ratio()
-            if best is None or score > best[1]:
+            matcher.set_seq1(joined)
+            # ratio() is slow. These two are cheap upper bounds on it: when
+            # even they cannot reach the threshold or beat the best so far,
+            # ratio() cannot either, so skip it.
+            floor = max(MATCH_THRESHOLD, best[1]) if best else MATCH_THRESHOLD
+            if matcher.real_quick_ratio() < floor or matcher.quick_ratio() < floor:
+                continue
+            score = matcher.ratio()
+            if score >= MATCH_THRESHOLD and (best is None or score > best[1]):
                 best = (v, score)
     return best
 
@@ -90,3 +109,22 @@ def find_vendor(lines: list[tuple[int, str]]) -> VendorMatch | None:
         if best is None or m[1] > best.score + 0.02:
             best = VendorMatch(m[0], m[1], index, text)
     return best
+
+
+# A name has to match this closely to count as a second supplier, so a fuzzy
+# near-miss somewhere on the page does not raise a false alarm.
+OTHER_SUPPLIER_THRESHOLD = 0.9
+
+
+def vendors_named(lines: list[tuple[int, str]]) -> list[str]:
+    """Every known vendor the document names, in order of first appearance.
+
+    One invoice names one supplier. Two or more usually means the PDF holds
+    several invoices (or is not an invoice at all, e.g. a printed brief).
+    """
+    names: list[str] = []
+    for _, text in lines:
+        m = match_line(text)
+        if m and m[1] >= OTHER_SUPPLIER_THRESHOLD and m[0].name not in names:
+            names.append(m[0].name)
+    return names

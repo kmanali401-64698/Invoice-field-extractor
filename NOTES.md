@@ -18,10 +18,12 @@ right, or in the cell below (a row of labels over a row of values).
 scored candidate (label strength x where the value was found). Subtotal, tax
 and total are chosen together, and a combination where subtotal + tax = total
 gets a large bonus. This is what stops a line-item column headed "Total" from
-winning. Unlabelled amounts below the items can stand in when the total's
-label is a wording I never listed ("Amount owing"), but only if the three then
-add up, so a number is never invented from a date or an ID. Labelled values
-are returned as printed even when they don't add up (rule O2), with a warning.
+winning. Unlabelled amounts below the items can stand in when a label is a
+wording I never listed ("Amount owing"), but only if the three then add up, or
+if it is the single unlabelled one printed exactly in its slot (subtotal, tax,
+total on adjacent lines). Numbers from dates, IDs and "within 30 days" are
+never used. Printed values are returned even when they don't add up (rule
+O2), with a warning.
 
 **Supplier, not customer.** The vendor is matched only outside the
 bill-to / ship-to block, so an unknown supplier billing a known vendor stays
@@ -47,8 +49,11 @@ fields score 0.9, meaning "confident this should be empty".
 
 ## What I cut, and why
 
-- **OCR / scanned PDFs:** out of scope in the brief. A PDF with no text returns
-  nulls and a warning.
+- **OCR is optional:** the brief puts scans out of scope, so OCR was added
+  later as an optional extra (Tesseract, in `layout.py`). It only runs on pages
+  with no text layer and turns its words into the same positioned words as
+  pdfplumber, so nothing downstream changed. Without Tesseract the service
+  still starts. Its accuracy is untested on real scans.
 - **Line items:** not in the response schema.
 - **Calibrated confidence:** this needs real labelled invoices, and I have none.
 - **Learned label weights** (e.g. logistic regression over label/position
@@ -63,4 +68,4 @@ fields score 0.9, meaning "confident this should be empty".
    rank total candidates, instead of only label words and arithmetic.
 3. Calibrate confidence on that real set, and pick a review threshold (for
    example, send anything under 0.7 to the second checker).
-4. Add a tiny OCR fallback (Tesseract) for scans, behind the same pipeline.
+4. Test OCR on real scanned invoices; add deskewing if scans are rotated.

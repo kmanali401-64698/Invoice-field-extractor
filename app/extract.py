@@ -22,7 +22,7 @@ from app.dates import ParsedDate, find_dates, parse_date
 from app.doctype import INVOICE, classify
 from app.labels import find_labels
 from app.layout import Cell, Document, Line
-from app.vendors import Vendor, find_vendor
+from app.vendors import Vendor, find_vendor, vendors_named
 
 FIELDS = ["vendor", "invoice_number", "invoice_date", "due_date", "currency", "subtotal", "tax", "total"]
 CENT = Decimal("0.01")
@@ -38,6 +38,11 @@ class Candidate:
     line: int
     label: str = ""
     raw: str = ""
+    # Where the value itself is printed: (line, x of its cell). Two candidates
+    # with the same position are the same printed number. For a summed tax,
+    # `pos` is the first part and `end` the last.
+    pos: tuple[int, float] | None = None
+    end: tuple[int, float] | None = None
 
 
 @dataclass
@@ -150,6 +155,7 @@ def collect(doc: Document) -> dict[str, list[Candidate]]:
                 region = cell.text[hit.end : end].strip(" :#.-\t")
                 parse = _PARSERS[hit.field]
                 value, where, raw = parse(region) if region else None, SAME_CELL, region
+                pos = (li, cell.x0)
 
                 last_in_cell = hi == len(hits) - 1
                 if value is None and last_in_cell:
@@ -160,7 +166,7 @@ def collect(doc: Document) -> dict[str, list[Candidate]]:
                         text = line.cells[cj].text
                         value = parse(text)
                         if value is not None:
-                            where, raw = RIGHT, text
+                            where, raw, pos = RIGHT, text, (li, line.cells[cj].x0)
                             break
                 title_only = hit.field == "invoice_number" and hit.weight == 0.6
                 if (
@@ -170,7 +176,7 @@ def collect(doc: Document) -> dict[str, list[Candidate]]:
                     below = _cell_below(lines, li, cell)
                     if below and not starts_with_label(below[0].index, below[0].cells.index(below[1])):
                         value = parse(below[1].text)
-                        where, raw = BELOW, below[1].text
+                        where, raw, pos = BELOW, below[1].text, (below[0].index, below[1].x0)
                 if value is None:
                     # "Invoice Date: 31/02/2026": a date was printed but cannot exist.
                     # Report it rather than silently picking some other date.
@@ -178,10 +184,10 @@ def collect(doc: Document) -> dict[str, list[Candidate]]:
                     if hit.field in ("invoice_date", "due_date") and (shape := _DATE_SHAPE.search(printed)):
                         cands["_invalid_dates"].append((hit.field, shape.group()))
                     continue
-                c = Candidate(value, hit.weight * where, li, hit.text, raw)
+                c = Candidate(value, hit.weight * where, li, hit.text, raw, pos)
                 cands[hit.field].append(c)
                 if hit.field == "tax":
-                    cands["_tax_parts"].append(Candidate(value, c.score, li, cell.text[: hit.end], raw))
+                    cands["_tax_parts"].append(Candidate(value, c.score, li, cell.text[: hit.end], raw, pos))
 
     add_unlabelled_amounts(lines, cands, label_cache)
     return cands
@@ -201,9 +207,22 @@ def add_unlabelled_amounts(lines: list[Line], cands: dict, label_cache: dict) ->
     They become weak candidates for every money field; the joint choice in
     resolve_amounts only picks one if it makes subtotal + tax = total work.
     """
+    def is_totals_header(li: int) -> bool:
+        """A row of labels such as "Value of goods | VAT | Amount owing": text
+        only, at least one money label, and not a line-item table header."""
+        cells = lines[li].cells
+        return (
+            not _is_items_header(lines[li])
+            and all(parse_money(c.text) is None for c in cells)
+            and any(h.field in MONEY for ci in range(len(cells)) for h in label_cache[(li, ci)])
+        )
+
+    # Line-item rows carry several amounts (qty, price, line total). The values
+    # row of a totals grid does too, so it is recognised by the header above it.
     item_rows = [
         li for li, ln in enumerate(lines)
         if sum(1 for c in ln.cells if parse_money(c.text) is not None) >= 3
+        and not (li > 0 and is_totals_header(li - 1))
     ]
     start = max(item_rows) + 1 if item_rows else 0
     for li in range(start, len(lines)):
@@ -220,14 +239,19 @@ def add_unlabelled_amounts(lines: list[Line], cands: dict, label_cache: dict) ->
             continue
         if len(values) == 1 and not has_money_label and labelled_like:
             for name in MONEY:
-                cands[name].append(Candidate(values[0], 0.3, li, "unlabelled", cells[-1].text))
+                money_cell = next(c for c in cells if parse_money(c.text) is not None)
+                cands[name].append(
+                    Candidate(values[0], 0.3, li, "unlabelled", cells[-1].text, (li, money_cell.x0))
+                )
         # A row of amounts under a row of headers: "Value of goods | VAT | Amount owing"
         elif len(values) >= 2 and len(values) == len(cells) and li > 0:
             above = lines[li - 1].cells
             if len(above) == len(cells) and all(parse_money(c.text) is None for c in above):
                 for ci, c in enumerate(cells):
                     for name in MONEY:
-                        cands[name].append(Candidate(parse_money(c.text), 0.3, li, "unlabelled", f"{ci}:{c.text}"))
+                        cands[name].append(
+                            Candidate(parse_money(c.text), 0.3, li, "unlabelled", c.text, (li, c.x0))
+                        )
 
 
 # ---------------------------------------------------------------- vendor & currency
@@ -520,12 +544,17 @@ def resolve_dates(doc: Document, cands: dict, vendor: Vendor | None, r: Result) 
 # ---------------------------------------------------------------- amounts
 
 
-def _top(cs: list[Candidate], n: int = 4) -> list[Candidate | None]:
-    """Best few distinct values, plus None ("not printed")."""
+def _top(cs: list[Candidate], n: int = 6) -> list[Candidate | None]:
+    """Best few distinct printed numbers, plus None ("not printed").
+
+    Distinct by where the number is printed, not by value: on a zero-tax
+    invoice the subtotal and the total are the same value on two lines, and
+    both must survive.
+    """
     seen, out = set(), []
     for c in sorted(cs, key=lambda c: (-c.score, -c.line)):
-        if c.value not in seen:
-            seen.add(c.value)
+        if _identity(c) not in seen:
+            seen.add(_identity(c))
             out.append(c)
         if len(out) == n:
             break
@@ -544,20 +573,52 @@ def tax_candidates(cands: dict) -> list[Candidate]:
         total = sum((c.value for c in parts.values()), Decimal("0"))
         # Separately labelled taxes (CGST + SGST) are parts of one tax.
         score = max(c.score for c in parts.values()) + 0.05
-        out.append(Candidate(total, score, max(c.line for c in parts.values()), "sum of tax lines"))
+        ordered = sorted(parts.values(), key=lambda c: c.pos or (c.line, 0.0))
+        out.append(Candidate(total, score, ordered[-1].line, "sum of tax lines", "",
+                             ordered[0].pos, ordered[-1].pos))
     return out
+
+
+def _identity(c: Candidate) -> tuple:
+    return c.pos if c.pos is not None else (c.line, c.raw)
+
+
+def _follows(first: Candidate, second: Candidate) -> bool:
+    """`second` is printed straight after `first`: on the next line, or further
+    right on the same line (a row of totals)."""
+    if first.pos is None or second.pos is None:
+        return False
+    (line_a, x_a), (line_b, x_b) = first.end or first.pos, second.pos
+    return line_b == line_a + 1 or (line_b == line_a and x_b > x_a)
+
+
+def _unlabelled_allowed(s: Candidate | None, t: Candidate | None, T: Candidate | None, adds_up: bool) -> bool:
+    """When may an amount with no recognised label be used?
+
+    - when subtotal + tax = total, which no stray number does by accident; or
+    - when it is the only unlabelled one of the three and sits exactly where
+      that field is printed: subtotal, tax, total in that order on adjacent
+      lines (or cells of one row). Then it is returned as printed even if
+      the totals disagree (rule O2), so a faulty invoice whose total label
+      we do not know still reports its printed total, with a warning.
+    """
+    picked = [c for c in (s, t, T) if c]
+    unlabelled = [c for c in picked if c.label == "unlabelled"]
+    if not unlabelled or adds_up:
+        return True
+    return bool(len(unlabelled) == 1 and s and t and T and _follows(s, t) and _follows(t, T))
 
 
 def resolve_amounts(doc: Document, cands: dict, r: Result) -> int | None:
     subs, taxes, totals = _top(cands["subtotal"]), _top(tax_candidates(cands)), _top(cands["total"])
     best, best_score = (None, None, None), -1.0
     for s, t, T in product(subs, taxes, totals):
-        picked = [(c.line, c.raw) for c in (s, t, T) if c]
+        picked = [_identity(c) for c in (s, t, T) if c]
         if len(set(picked)) < len(picked):
             continue  # one printed number cannot be two fields
         adds_up = bool(s and t and T and abs(s.value + t.value - T.value) <= CENT)
-        if any(c and c.label == "unlabelled" for c in (s, t, T)) and not adds_up:
-            continue  # an amount with no known label is only trusted when the totals add up
+        if not _unlabelled_allowed(s, t, T, adds_up):
+            continue
         score = sum(c.score for c in (s, t, T) if c)
         if s and t and s.value > t.value:
             score += 0.01  # tax is smaller than the amount it is charged on
@@ -608,6 +669,9 @@ def resolve_amounts(doc: Document, cands: dict, r: Result) -> int | None:
     if derived:
         r.warnings.append(f"No {derived} label found; took the printed amount that makes the totals add up.")
     for name, c in (("subtotal", s), ("tax", t), ("total", T)):
+        if c is not None and c.label == "unlabelled":
+            r.warnings.append(f"The {name} label was not recognised; took the amount printed in the {name} position.")
+    for name, c in (("subtotal", s), ("tax", t), ("total", T)):
         if c is None:
             r.warnings.append(f"No {name} found.")
     return T.line if T else None
@@ -616,11 +680,50 @@ def resolve_amounts(doc: Document, cands: dict, r: Result) -> int | None:
 # ---------------------------------------------------------------- main entry
 
 
+# OCR misreads characters (0/O, 1/l, 5/S) that a text layer never does, so
+# every confidence on a page read by OCR is scaled down by this factor.
+OCR_CONFIDENCE_FACTOR = 0.8
+
+
+# When a PDF names several known suppliers, its fields may come from
+# different invoices, so every confidence is scaled down by this factor.
+SEVERAL_SUPPLIERS_FACTOR = 0.5
+
+
+def report_several_suppliers(doc: Document, r: Result) -> None:
+    """Warn when the document names more than one known supplier.
+
+    The extractor reads one invoice per PDF. Given two (say, a printout with
+    a Northwind and a Kestrel invoice), the vendor and invoice number come
+    from the first and the totals from the last, so say so instead of
+    returning the mix as if it were one invoice.
+    """
+    names = vendors_named(text_outside_buyer_block(doc))
+    if len(names) < 2:
+        return
+    r.warnings.append(
+        f"This PDF names more than one known supplier ({', '.join(names)}). It may contain "
+        "several invoices, and the fields may come from different ones; check them, or "
+        "upload one invoice per file."
+    )
+    r.confidence = {name: c * SEVERAL_SUPPLIERS_FACTOR for name, c in r.confidence.items()}
+
+
+def report_reading(doc: Document, r: Result) -> None:
+    """Warnings about how the PDF was read: OCR used, or OCR needed but not possible."""
+    if doc.ocr_pages:
+        pages = ", ".join(str(p) for p in doc.ocr_pages)
+        r.warnings.append(f"Page {pages} had no text layer and was read with OCR; check the values.")
+        r.confidence = {name: c * OCR_CONFIDENCE_FACTOR for name, c in r.confidence.items()}
+    r.warnings.extend(doc.notes)
+
+
 def extract(doc: Document) -> dict[str, Any]:
     r = Result()
     if not doc.lines:
         r.values["vendor"] = "unknown"
-        r.warnings.append("No text found in the PDF (scanned documents are not supported).")
+        r.warnings.append("No text found in the PDF, so no fields could be read.")
+        report_reading(doc, r)
         return r.as_json()
 
     vendor = detect_vendor(doc, r)
@@ -633,6 +736,8 @@ def extract(doc: Document) -> dict[str, Any]:
             r.confidence[name] = 0.9
         r.warnings = [w for w in r.warnings if w.startswith("Vendor")]
         r.warnings.append(f"This document is a {kind}, not an invoice; fields left empty.")
+        report_several_suppliers(doc, r)
+        report_reading(doc, r)
         return r.as_json()
     if kind == "pro forma invoice":
         r.warnings.append("This is a pro forma invoice; check before posting.")
@@ -652,4 +757,6 @@ def extract(doc: Document) -> dict[str, Any]:
         r.warnings.append(f"Currency {r.values['currency']} differs from the vendor's usual {vendor.currency}.")
         r.confidence["currency"] -= 0.1
     resolve_dates(doc, cands, vendor, r)
+    report_several_suppliers(doc, r)
+    report_reading(doc, r)
     return r.as_json()

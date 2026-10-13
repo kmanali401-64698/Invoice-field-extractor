@@ -1,23 +1,30 @@
 # Invoice field extraction
 
-A small HTTP service that reads a supplier invoice PDF (with a text layer) and
-returns eight header fields in one fixed schema: vendor, invoice number,
-invoice date, due date, currency, subtotal, tax and total. Each field comes
-with a confidence between 0 and 1, plus warnings for anything a person should
-check. It is rule based, needs no network at request time, and answers in
-well under a second.
+A small HTTP service that reads a supplier invoice PDF and returns eight
+header fields in one fixed schema: vendor, invoice number, invoice date, due
+date, currency, subtotal, tax and total. Each field comes with a confidence
+between 0 and 1, plus warnings for anything a person should check. It is rule
+based, needs no network at request time, and answers digital PDFs in well
+under a second. Scanned pages are read with OCR when Tesseract is installed
+(see [OCR for scanned PDFs](#ocr-for-scanned-pdfs-optional)).
 
 ## Install and run (one command)
 
-Requires Python 3.10 or newer. From the repository root:
+Requires Python 3.10 or newer with the standard `venv` module (on
+Debian/Ubuntu that is the `python3-venv` package), and internet access for
+the first install only. The running service itself needs no network. From
+the repository root:
 
 ```bash
 ./start.sh
 ```
 
 This creates `.venv` (or reuses a working one), installs `requirements.txt`
-into it and starts the service on **port 8000**. On a clean copy the first run
-took about 25 seconds here (package install); later runs start in a few seconds.
+into it and starts the service on **port 8000**. Verified from a clean copy
+(no `.venv`) on Linux, in a `python:3.12-slim` container where `./start.sh`
+installed everything and answered `/health` after about 110 s (first install,
+mostly downloads), and on Windows with Git Bash and with `start.ps1`. Later
+runs start in a few seconds.
 
 - If `start.sh` is not executable after cloning: `bash start.sh`
 - To use a specific interpreter: `PYTHON=python3.12 ./start.sh`
@@ -57,15 +64,65 @@ curl -F "file=@data/handwritten/northwind_1042.pdf" http://localhost:8000/extrac
 
 Errors: a request without a `file` field returns 422, an empty upload 400, a
 file that is not a PDF 415, and anything over 20 MB 413. A PDF that cannot be
-parsed, or has no text layer, returns 200 with every field null and a warning,
-so one bad file never takes the service down.
+parsed, or has no readable text even after OCR, returns 200 with every field
+null and a warning saying why, so one bad file never takes the service down.
 
-Measured latency on this laptop (Windows 11, Python 3.12, 16 local PDFs):
-PDF text extraction median 45 ms (slowest 124 ms), field extraction median
-15 ms (slowest 34 ms), whole endpoint in-process median 67 ms (slowest 241 ms).
-Over HTTP to `127.0.0.1` a request took about 0.09 s. With `localhost`, Windows
-added about 0.2 s of IPv6 connect time, giving about 0.3 s in total. Starting
-the process (imports) took about 5 s before `/health` answered.
+Measured latency through the live API (Windows 11 laptop, Python 3.12, HTTP to
+`127.0.0.1`, network blocked to prove nothing is fetched): 17 single-invoice
+digital PDFs took **mean 100 ms, slowest 183 ms**, with OCR never triggered. A
+7-page document (the assignment brief itself) took 1.15 s, of which about
+0.7 s is pdfplumber reading 7 dense pages. With `localhost` instead of
+`127.0.0.1`, Windows adds about 0.2 s of IPv6 connect time on the client side.
+
+## OCR for scanned PDFs (optional)
+
+**What it does.** A "digital" PDF (made by accounting software) contains the
+text itself, and pdfplumber reads it exactly. A *scanned* PDF is only a
+picture of a page, with no text inside. For those pages the service:
+
+1. notices the page has fewer than 5 real words in its text layer,
+2. renders that page to a 300 dpi image (pdfplumber does this itself, with
+   no extra PDF tool needed),
+3. asks Tesseract OCR for every word *and its position* on the image,
+4. converts those positions from pixels to PDF points, and gives every word
+   on a line the same font size (the tallest box on that line), so the words
+   look exactly like pdfplumber's words to the rest of the code.
+
+From there everything is the same: label matching, the totals check, dates,
+currency, warnings. Nothing has to be chosen by the user: each page is checked
+on its own, so a PDF with a digital first page and a scanned second page works
+too.
+
+**How you can tell.** Fields read by OCR get 80% of their usual confidence,
+because OCR can misread characters (0/O, 1/l, 5/S). The response also warns:
+`"Page 1 had no text layer and was read with OCR; check the values."`
+
+**Without Tesseract** the service still starts and reads every digital PDF
+normally. A scanned page then returns empty fields with a warning such as
+`"Page 1 has no text layer and OCR is not available (the Tesseract program is
+not installed or not on PATH)."`
+
+### Installing Tesseract on Windows
+
+`pip install -r requirements.txt` (done by the start scripts) installs the
+Python wrapper `pytesseract`. Tesseract itself is a separate program:
+
+1. Download the Windows installer from the UB Mannheim build page:
+   https://github.com/UB-Mannheim/tesseract/wiki (or run
+   `winget install UB-Mannheim.TesseractOCR`).
+2. Run it and keep the default folder, `C:\Program Files\Tesseract-OCR`.
+   English is included.
+3. That's enough: the service also looks in `C:\Program Files\Tesseract-OCR`
+   when Tesseract is not on PATH. If you installed it somewhere else, set the
+   environment variable `TESSERACT_CMD` to the full path of `tesseract.exe`.
+   (Optional: add the folder to PATH via Start → "Edit the system environment
+   variables" → Environment Variables → **Path** → Edit → New, so that
+   `tesseract --version` works in a terminal.)
+4. Restart the service. It checks for Tesseract once, at the first scanned page.
+
+macOS: `brew install tesseract`. Debian/Ubuntu: `sudo apt install tesseract-ocr`.
+No other system tool is needed: pdfplumber renders the pages itself, so
+Poppler and `pdf2image` are not required.
 
 ## Tests
 
@@ -86,8 +143,10 @@ renders 160 synthetic PDFs. For the fast suite (about 10 seconds), run
 | `tests/test_amounts.py` | number formats (1,234.56 / 1.234,56 / 1,23,456.00 / ¥45,000), currency markers |
 | `tests/test_vendors.py` | vendor name variants, typos, look-alike companies that must stay `unknown` |
 | `tests/test_rules.py` | business rules O1 to O5, the vendor-country date rule, invalid dates, supplier vs customer, all five currencies, split GST, item-table traps |
+| `tests/test_ocr.py` | when OCR runs (text, scanned and mixed PDFs), OCR unavailable or failing, unreadable scans, pixel-to-point conversion, existing rules on OCR output; one real-Tesseract test that is skipped when Tesseract is not installed |
 | `tests/test_api.py` | the HTTP contract (`/`, `/health`, `/extract`), missing or wrong upload field, bad files, no-text PDFs, response schema, the brief's examples, the hand-written invoices, the 1 s budget; and your own samples if `data/samples/ground_truth.json` exists |
 | `tests/test_generated.py` | accuracy floor on freshly generated invoices; non-invoices return nulls |
+| `tests/test_evaluate.py` | the scorer: a field missing from the ground truth is never counted as correct |
 
 ## Measuring accuracy
 
@@ -108,8 +167,23 @@ at `data/samples/` is also checked by the test suite.
 
 ## Known limitations
 
-- Only PDFs with a text layer. Scanned or image-only PDFs return nulls with a
-  warning; there is no OCR.
+- One invoice per PDF. A file holding several invoices (for example a
+  printout of the brief's Appendix N, which shows a Northwind and a Kestrel
+  invoice) is not split. Its fields can mix the invoices, so the response
+  warns that more than one known supplier is named and halves every
+  confidence.
+- OCR (scanned pages) needs Tesseract installed separately. **No genuine
+  scanned invoices were available.** It was measured with Tesseract 5.4 on
+  image-only copies of the 15 hand-written invoices: clean, straight renders
+  with no scanner noise. 110 of 120 fields were right (91.7%), against 100%
+  from their text layer. The misses were OCR character errors: "₹" read as
+  "7", "NW" as "NwW", a euro amount misread. Real scans (blur, skew, stamps,
+  handwriting, which the brief excludes) will do worse. When a misread breaks
+  the totals, the "does not add up" warning flags it.
+- OCR takes about 2 seconds per scanned page (measured 1.5 to 3.0 s per
+  request on this laptop), so scanned PDFs do **not** meet the 1 s budget the
+  brief sets for digital PDFs. Digital PDFs are unaffected (about 0.05 s):
+  OCR only runs on pages without a text layer.
 - Labels are matched from a fixed vocabulary (English, German, Japanese) plus
   fallbacks. An unusual wording for the invoice number or dates can be missed.
   Amounts are more robust because the totals have to add up.
@@ -118,7 +192,8 @@ at `data/samples/` is also checked by the test suite.
 - Accuracy was measured on synthetic and hand-written invoices only, so real
   invoices will score lower (see DATA.md).
 - Long PDFs are read as their first 4 and last 4 pages, to stay within the
-  time budget.
+  time budget. Reading costs about 0.1 s per dense page, so an 8-page digital
+  invoice can approach the 1 s target; single-page invoices take about 0.1 s.
 
 ## How it works
 
@@ -132,7 +207,7 @@ PDF ─▶ layout.py ─▶ doctype.py ─▶ vendors.py ─▶ extract.py ─�
 | Path | Purpose |
 |---|---|
 | `app/main.py` | HTTP layer: upload checks, error handling, the page at `/` |
-| `app/layout.py` | PDF text → lines → cells (split where the gap is wider than a space) |
+| `app/layout.py` | PDF text → lines → cells (split where the gap is wider than a space); OCR with Tesseract for pages without a text layer |
 | `app/labels.py` | label vocabulary (English, German, Japanese) with a weight per label |
 | `app/extract.py` | finds values next to / under labels, chooses between candidates, applies the rules |
 | `app/dates.py` | date parsing that keeps both readings of an ambiguous date |

@@ -42,7 +42,9 @@ else
     RUN=("$(venv_python)")
   else
     # Some Linux images ship Python without the venv module; install for the user instead.
-    echo "python -m venv is unavailable; installing into the user site-packages." >&2
+    # (Recent Debian/Ubuntu refuse user installs too, so say how to get venv.)
+    echo "python -m venv is unavailable (on Debian/Ubuntu: sudo apt install python3-venv);" \
+         "trying a user install instead." >&2
     RUN=("${PY[@]}")
     PIP_USER_FLAG="--user"
   fi
