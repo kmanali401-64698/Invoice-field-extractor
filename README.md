@@ -55,7 +55,9 @@ take a few seconds.
    powershell -ExecutionPolicy Bypass -File .\start.ps1
    ```
 4. Your browser opens http://localhost:8000 when the service is ready. If it
-   doesn't, open that address yourself.
+   doesn't, open that address yourself. To start without opening the browser,
+   run `$env:NO_BROWSER = "1"` first (it lasts until you close that PowerShell
+   window); in Git Bash, use `NO_BROWSER=1 bash start.sh`.
 
 ### Windows (Git Bash)
 
@@ -101,6 +103,13 @@ Then open http://localhost:8000. The browser also opens automatically here.
    ```
 3. Open http://localhost:8000.
 
+### Choosing the Python for `start.sh`
+
+`start.sh` uses the first Python 3.10+ it finds (`python3`, then `python`, then
+`py -3`). To choose one yourself, set `PYTHON`, for example
+`PYTHON=python3.12 bash start.sh`. This only matters when `.venv` is created;
+a working `.venv` that already exists is reused.
+
 ### Stopping the server
 
 Keep the terminal open while you use the app. To stop the server, click the
@@ -118,9 +127,12 @@ Open **http://localhost:8000** (or http://127.0.0.1:8000) instead.
 This does the same as the scripts, one step at a time. Run it from the project
 folder.
 
-**Windows (PowerShell):**
+**Windows (PowerShell):** create the environment with `py` if you have the
+Python launcher, or with `python` if that is what works on your machine
+(whichever answered `--version` in step 1 above). The other two lines are
+the same either way.
 ```powershell
-py -m venv .venv
+py -m venv .venv          # or: python -m venv .venv
 .venv\Scripts\python -m pip install -r requirements.txt
 .venv\Scripts\python -m uvicorn app.main:app --host 0.0.0.0 --port 8000
 ```
@@ -194,7 +206,7 @@ For a faster run, add `--deselect tests/test_generated.py`.
 | `python`/`py` not found, or version below 3.10 | Install Python 3.10+ from python.org. On Windows, `python` may open the Microsoft Store: use `py` instead, or tick "Add python.exe to PATH" when installing. Check with `py --version` (Windows) or `python3 --version` (macOS/Linux). |
 | `No module named venv` / `ensurepip is not available` (Linux) | `sudo apt install python3-venv`, then delete `.venv` (see the last row) and start again. |
 | "running scripts is disabled" (PowerShell) | Use `powershell -ExecutionPolicy Bypass -File .\start.ps1`. This applies to that one command only. |
-| Package installation fails | Check your internet connection and rerun the start script; it resumes where it stopped. To see the full error, run the install step by hand: `.venv\Scripts\python -m pip install -r requirements.txt` (Windows) or `.venv/bin/python -m pip install -r requirements.txt`. |
+| Package installation fails | Check your internet connection and rerun the start script. It keeps the existing `.venv` and runs `pip install -r requirements.txt` again, which skips packages already installed and downloads only the missing ones. To see the full error, run the install step by hand: `.venv\Scripts\python -m pip install -r requirements.txt` (Windows) or `.venv/bin/python -m pip install -r requirements.txt`. |
 | Port 8000 is already in use | Find what is using it: `Get-NetTCPConnection -LocalPort 8000` (PowerShell) or `lsof -i :8000` (macOS/Linux). Stop that program, or the earlier copy of this server (Ctrl+C in its terminal). |
 | Browser didn't open | Open http://localhost:8000 yourself. The automatic opening only happens on Windows. |
 | Page "can't be reached" at `0.0.0.0:8000` | Use http://localhost:8000. See the section on `localhost` vs `0.0.0.0` above. |
@@ -258,7 +270,8 @@ curl -F "file=@data/handwritten/northwind_1042.pdf" http://localhost:8000/extrac
 
 Response format:
 - Dates are `YYYY-MM-DD`.
-- Amounts are JSON numbers.
+- Amounts are JSON numbers rounded to two decimals. JPY amounts, which have no
+  decimals, come back as whole numbers such as `216700.0`.
 - A field that wasn't found is `null`, with confidence `0`.
 
 Errors:
@@ -292,7 +305,11 @@ installed:
 - **macOS:** `brew install tesseract`
 - **Debian/Ubuntu:** `sudo apt install tesseract-ocr`
 
-Restart the server after installing.
+Restart the server after installing. On Windows the default folder
+`C:\Program Files\Tesseract-OCR` is found automatically. If Tesseract is
+installed somewhere else and is not on PATH, set `TESSERACT_CMD` to the full
+path of the program before starting, for example in PowerShell:
+`$env:TESSERACT_CMD = "D:\Tools\Tesseract-OCR\tesseract.exe"`.
 
 OCR results get lower confidence and a warning. They take about 2 seconds per
 page, and have only been tried on clean images, not real scans. Without
