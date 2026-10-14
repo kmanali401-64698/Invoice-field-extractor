@@ -1,58 +1,238 @@
-# Invoice field extraction
+# Invoice Field Extractor
 
-A small HTTP service that reads a supplier invoice PDF and returns eight
-header fields in one fixed schema: vendor, invoice number, invoice date, due
-date, currency, subtotal, tax and total. Each field comes with a confidence
-between 0 and 1, plus warnings for anything a person should check. It is rule
-based, needs no network at request time, and answers digital PDFs in well
-under a second. Scanned pages are read with OCR when Tesseract is installed
-(see [OCR for scanned PDFs](#ocr-for-scanned-pdfs-optional)).
+A small web service that reads a supplier invoice PDF and returns eight fields
+as JSON: **vendor, invoice number, invoice date, due date, currency, subtotal,
+tax and total**. Each field comes with a confidence score from 0 to 1, plus
+warnings for anything a person should check. Extraction is rule-based Python:
+no LLM or external API is called, and it works offline once installed. It is
+built for digital PDFs that have a text layer.
 
-## Install and run (one command)
+## Run the Project on Your Computer
 
-Requires Python 3.10 or newer with the standard `venv` module (on
-Debian/Ubuntu that is the `python3-venv` package), and internet access for
-the first install only. The running service itself needs no network. From
-the repository root:
+You need:
+- **Python 3.10 or newer**;
+- **internet access for the first run only**, to download the Python packages
+  in `requirements.txt`.
+
+The start scripts create a virtual environment (`.venv`), install the packages
+into it and start the server on **port 8000**. You don't need to install
+anything else by hand.
+
+Get the code in one of two ways:
+
+- **Git:** clone the repository, then open a terminal in its folder:
+  ```bash
+  git clone https://github.com/kmanali401-64698/Invoice-field-extractor.git
+  cd Invoice-field-extractor
+  ```
+- **ZIP:** on GitHub, use **Code → Download ZIP**, extract it, and open a
+  terminal in the extracted folder (usually `Invoice-field-extractor-main`).
+
+The first start takes a minute or two while packages download. Later starts
+take a few seconds.
+
+### Windows (PowerShell)
+
+1. Check that Python is installed:
+   ```powershell
+   py --version
+   ```
+   If it isn't, install Python 3.10+ from https://www.python.org/downloads/ and
+   tick **"Add python.exe to PATH"** in the installer.
+2. Go to the project folder. Use your own path. In File Explorer you can also
+   type `powershell` in the address bar of the project folder and press Enter.
+   ```powershell
+   cd "C:\path\to\Invoice-field-extractor"
+   ```
+3. Start the service:
+   ```powershell
+   .\start.ps1
+   ```
+   If PowerShell says running scripts is disabled (common on new machines, and
+   for files from a downloaded ZIP), run this instead. It bypasses the policy
+   for this one command only and does not change your settings:
+   ```powershell
+   powershell -ExecutionPolicy Bypass -File .\start.ps1
+   ```
+4. Your browser opens http://localhost:8000 when the service is ready. If it
+   doesn't, open that address yourself.
+
+### Windows (Git Bash)
 
 ```bash
+cd /c/path/to/Invoice-field-extractor
 bash start.sh
 ```
 
-This creates `.venv` (or reuses a working one), installs `requirements.txt`
-into it and starts the service on **port 8000**. Running it through `bash`
-works whether or not the file is marked executable after cloning. Later runs
-start in a few seconds.
+Then open http://localhost:8000. The browser also opens automatically here.
 
-What has been tested: a copy of the project folder (no `.venv`, not a git
-clone) in a Linux `python:3.12-slim` container, where the script installed
-everything and answered `/health` after about 110 s (first install, mostly
-downloads), and on Windows with Git Bash and with `start.ps1`. A fresh
-`git clone` on a clean machine has not been tested.
+### macOS
 
-- To use a specific interpreter: `PYTHON=python3.12 bash start.sh`
-- Windows (PowerShell): `powershell -ExecutionPolicy Bypass -File start.ps1`.
-  Git Bash on Windows can also run `bash start.sh`.
+1. Check Python:
+   ```bash
+   python3 --version
+   ```
+   If it is missing or older than 3.10, install it from
+   https://www.python.org/downloads/ (or `brew install python` if you use
+   Homebrew).
+2. Go to the project folder and start the service:
+   ```bash
+   cd ~/path/to/Invoice-field-extractor
+   bash start.sh
+   ```
+   Running it with `bash` means you don't need `chmod +x`.
+3. Open http://localhost:8000.
 
-Open **http://localhost:8000** for the upload page: choose a PDF, press
-**Extract**, and the fields, confidences, warnings and raw JSON appear below.
-Errors (for example a non-PDF file) are shown in the status line. On Windows
-the start scripts open this page for you as soon as the service is ready (set
-`NO_BROWSER=1` to stop that).
+### Linux (Debian / Ubuntu)
 
-The terminal will also show `Uvicorn running on http://0.0.0.0:8000`. That
-is the address the server *listens* on (every network interface, so it can
-be reached from a container or another machine). It is not a page a browser
-can open: clicking it gives `ERR_ADDRESS_INVALID`. Use http://localhost:8000
-or http://127.0.0.1:8000.
+1. Check Python, and install the `venv` module if it is missing. Ubuntu 22.04+
+   and Debian 12+ include Python 3.10 or newer.
+   ```bash
+   python3 --version
+   sudo apt update
+   sudo apt install python3 python3-venv
+   ```
+   Other distributions use their own package manager, for example
+   `sudo dnf install python3` on Fedora.
+2. Go to the project folder and start the service:
+   ```bash
+   cd ~/path/to/Invoice-field-extractor
+   bash start.sh
+   ```
+3. Open http://localhost:8000.
 
-Once it is up:
+### Stopping the server
 
-| Method | Path | What it does |
+Keep the terminal open while you use the app. To stop the server, click the
+terminal and press **Ctrl+C**.
+
+### `localhost:8000` vs `0.0.0.0:8000`
+
+The terminal prints `Uvicorn running on http://0.0.0.0:8000`. That is the
+address the server listens on: every network interface on your machine. It is
+not a page a browser can open, and clicking it gives `ERR_ADDRESS_INVALID`.
+Open **http://localhost:8000** (or http://127.0.0.1:8000) instead.
+
+### Manual setup (without the start scripts)
+
+This does the same as the scripts, one step at a time. Run it from the project
+folder.
+
+**Windows (PowerShell):**
+```powershell
+py -m venv .venv
+.venv\Scripts\python -m pip install -r requirements.txt
+.venv\Scripts\python -m uvicorn app.main:app --host 0.0.0.0 --port 8000
+```
+
+**macOS / Linux:**
+```bash
+python3 -m venv .venv
+.venv/bin/python -m pip install -r requirements.txt
+.venv/bin/python -m uvicorn app.main:app --host 0.0.0.0 --port 8000
+```
+
+These call the virtual environment's Python directly, so there is no need to
+activate it. If you prefer activating it:
+- PowerShell: `.venv\Scripts\Activate.ps1` (this is also a script, so the
+  execution-policy note above applies);
+- macOS/Linux: `source .venv/bin/activate`.
+
+After activating, `python -m ...` uses the environment.
+
+### What has been tested
+
+- **Windows:** `.\start.ps1` and `bash start.sh` under Git Bash (Python 3.12),
+  and the manual commands in a fresh virtual environment (Python 3.14).
+- **Linux:** a copy of the project folder in a `python:3.12-slim` container
+  with `bash start.sh`.
+- **Not tested:** macOS, and a fresh `git clone` on a clean machine. Those
+  instructions follow the same scripts but have not been run.
+
+## Using the Application
+
+1. Open http://localhost:8000.
+2. Drop a PDF onto the upload area, or click it to choose a file. Only PDFs are
+   accepted, up to 20 MB.
+3. Click **Extract Invoice**.
+4. Read the eight fields. Each has a confidence percentage (green, amber or
+   red), and the total is highlighted.
+5. Read any warnings in the amber box, for example a date whose day/month
+   order was guessed, or totals that don't add up. They mark values to check
+   by hand.
+6. Click **Show JSON response** to see the exact API output, or **Copy JSON**
+   to copy it.
+7. Click **Upload another invoice** to try a different file.
+
+Sample PDFs to try are in `data/handwritten/` (for example `northwind_1042.pdf`
+and `kestrel_0311.pdf`). Extraction is not perfect: unfamiliar layouts or
+labels can be missed, which is why the confidence scores and warnings are
+there.
+
+## Running the Tests
+
+Run these from the project folder after the service has been started once (so
+`.venv` exists). Stop the server first, or use a second terminal.
+
+```powershell
+.venv\Scripts\python -m pytest          # Windows
+```
+```bash
+.venv/bin/python -m pytest              # macOS / Linux
+```
+
+The tests need no network access and take about a minute and a half. A
+successful run ends with a summary line listing passed tests, no failures,
+and two skipped tests. The skips are expected: one waits for optional sample
+ground-truth files, and one depends on whether Tesseract (OCR) is installed.
+For a faster run, add `--deselect tests/test_generated.py`.
+
+## Troubleshooting
+
+| Problem | What to do |
+|---|---|
+| `python`/`py` not found, or version below 3.10 | Install Python 3.10+ from python.org. On Windows, `python` may open the Microsoft Store: use `py` instead, or tick "Add python.exe to PATH" when installing. Check with `py --version` (Windows) or `python3 --version` (macOS/Linux). |
+| `No module named venv` / `ensurepip is not available` (Linux) | `sudo apt install python3-venv`, then delete `.venv` (see the last row) and start again. |
+| "running scripts is disabled" (PowerShell) | Use `powershell -ExecutionPolicy Bypass -File .\start.ps1`. This applies to that one command only. |
+| Package installation fails | Check your internet connection and rerun the start script; it resumes where it stopped. To see the full error, run the install step by hand: `.venv\Scripts\python -m pip install -r requirements.txt` (Windows) or `.venv/bin/python -m pip install -r requirements.txt`. |
+| Port 8000 is already in use | Find what is using it: `Get-NetTCPConnection -LocalPort 8000` (PowerShell) or `lsof -i :8000` (macOS/Linux). Stop that program, or the earlier copy of this server (Ctrl+C in its terminal). |
+| Browser didn't open | Open http://localhost:8000 yourself. The automatic opening only happens on Windows. |
+| Page "can't be reached" at `0.0.0.0:8000` | Use http://localhost:8000. See the section on `localhost` vs `0.0.0.0` above. |
+| Upload rejected | Only PDF files up to 20 MB are accepted. A scanned PDF (an image with no text) returns empty fields with a warning unless OCR is set up (see below). |
+| Something seems broken after an update | Delete the virtual environment and start again; it is rebuilt automatically. PowerShell: `Remove-Item -Recurse -Force .venv`. macOS/Linux: `rm -rf .venv`. This only deletes `.venv` inside the project folder. |
+
+## Features
+
+- **Vendors:** recognises the six vendors from the assignment (Northwind
+  Traders, Blue Harbour Logistics, Kestrel Components, Meridian Industrial,
+  Sakura Precision, Pinecrest Packaging). It copes with printed variants such
+  as upper case, Ltd/Inc/GmbH/KK, "Harbor"/"Harbour" and small typos. Any
+  other supplier is returned as `unknown`.
+- **Labels and layouts:** finds values next to or below their labels, in
+  English, German and Japanese wording.
+- **Ambiguous dates:** dates such as `03/09/2026` are resolved by the vendor's
+  country (month-first for the US, day-first otherwise), with a warning.
+- **Due dates:** calculated from payment terms (`Net 30`, `30 days`,
+  `due in 30 days`). A printed due date wins over terms that disagree, with a
+  warning.
+- **Currencies:** GBP, USD, EUR, JPY and INR, read from codes or symbols. When
+  none is printed, the vendor's currency is used with lower confidence.
+- **Amounts:** formats such as `1,234.56`, `1.234,56`, `1,23,456.00` and
+  `¥45,000`. Subtotal, tax and total are returned as printed; if they don't add
+  up within 0.01, a warning is added and nothing is corrected.
+- **Non-invoices:** quotations, delivery notes and statements return all fields
+  as `null`, with the vendor and a warning.
+- **Interfaces:** a web page at `/` and a JSON API at `/extract`.
+
+## API
+
+| Method | Path | Description |
 |---|---|---|
-| GET | `/` | Upload page: choose a PDF and see the extracted fields |
-| GET | `/health` | `{"status": "ok"}` once the service can answer |
-| POST | `/extract` | Multipart form upload, field `file` = the PDF; returns JSON |
+| GET | `/` | The upload page |
+| GET | `/health` | Returns HTTP 200 with `{"status": "ok"}` once the service is ready |
+| POST | `/extract` | Multipart form upload with one field, `file`, containing the PDF; returns JSON |
+
+Example (from the project folder, with the server running):
 
 ```bash
 curl -F "file=@data/handwritten/northwind_1042.pdf" http://localhost:8000/extract
@@ -68,161 +248,85 @@ curl -F "file=@data/handwritten/northwind_1042.pdf" http://localhost:8000/extrac
   "subtotal": 361.6,
   "tax": 72.32,
   "total": 433.92,
-  "confidence": {"vendor": 0.98, "invoice_number": 0.9, "invoice_date": 0.83, "...": "..."},
+  "confidence": {
+    "vendor": 0.98, "invoice_number": 0.9, "invoice_date": 0.83, "due_date": 0.78,
+    "currency": 0.97, "subtotal": 0.93, "tax": 0.85, "total": 0.93
+  },
   "warnings": ["Date 03/09/2026, 03/10/2026 read as day-first (United Kingdom vendor)."]
 }
 ```
 
-Errors: a request without a `file` field returns 422, an empty upload 400, a
-file that is not a PDF 415, and anything over 20 MB 413. A PDF that cannot be
-parsed, or has no readable text even after OCR, returns 200 with every field
-null and a warning saying why, so one bad file never takes the service down.
+Response format:
+- Dates are `YYYY-MM-DD`.
+- Amounts are JSON numbers.
+- A field that wasn't found is `null`, with confidence `0`.
 
-Measured latency through the live API (Windows 11 laptop, Python 3.12, HTTP to
-`127.0.0.1`, network blocked to prove nothing is fetched): 17 single-invoice
-digital PDFs took **mean 100 ms, slowest 183 ms**, with OCR never triggered. A
-7-page document (the assignment brief itself) took 1.15 s, of which about
-0.7 s is pdfplumber reading 7 dense pages. With `localhost` instead of
-`127.0.0.1`, Windows adds about 0.2 s of IPv6 connect time on the client side.
+Errors:
+- **422:** no `file` field;
+- **400:** empty file;
+- **415:** not a PDF;
+- **413:** over 20 MB;
+- **200, with all fields `null` and a warning:** a damaged or unreadable PDF.
 
-## OCR for scanned PDFs (optional)
+On a Windows laptop, single-invoice PDFs answered in about 60 ms on average
+(at most 128 ms over 17 files).
 
-**What it does.** A "digital" PDF (made by accounting software) contains the
-text itself, and pdfplumber reads it exactly. A *scanned* PDF is only a
-picture of a page, with no text inside. For those pages the service:
-
-1. notices the page has fewer than 5 real words in its text layer,
-2. renders that page to a 300 dpi image (pdfplumber does this itself, with
-   no extra PDF tool needed),
-3. asks Tesseract OCR for every word *and its position* on the image,
-4. converts those positions from pixels to PDF points, and gives every word
-   on a line the same font size (the tallest box on that line), so the words
-   look exactly like pdfplumber's words to the rest of the code.
-
-From there everything is the same: label matching, the totals check, dates,
-currency, warnings. Nothing has to be chosen by the user: each page is checked
-on its own, so a PDF with a digital first page and a scanned second page works
-too.
-
-**How you can tell.** Fields read by OCR get 80% of their usual confidence,
-because OCR can misread characters (0/O, 1/l, 5/S). The response also warns:
-`"Page 1 had no text layer and was read with OCR; check the values."`
-
-**Without Tesseract** the service still starts and reads every digital PDF
-normally. A scanned page then returns empty fields with a warning such as
-`"Page 1 has no text layer and OCR is not available (the Tesseract program is
-not installed or not on PATH)."`
-
-### Installing Tesseract on Windows
-
-`pip install -r requirements.txt` (done by the start scripts) installs the
-Python wrapper `pytesseract`. Tesseract itself is a separate program:
-
-1. Download the Windows installer from the UB Mannheim build page:
-   https://github.com/UB-Mannheim/tesseract/wiki (or run
-   `winget install UB-Mannheim.TesseractOCR`).
-2. Run it and keep the default folder, `C:\Program Files\Tesseract-OCR`.
-   English is included.
-3. That's enough: the service also looks in `C:\Program Files\Tesseract-OCR`
-   when Tesseract is not on PATH. If you installed it somewhere else, set the
-   environment variable `TESSERACT_CMD` to the full path of `tesseract.exe`.
-   (Optional: add the folder to PATH via Start → "Edit the system environment
-   variables" → Environment Variables → **Path** → Edit → New, so that
-   `tesseract --version` works in a terminal.)
-4. Restart the service. It checks for Tesseract once, at the first scanned page.
-
-macOS: `brew install tesseract`. Debian/Ubuntu: `sudo apt install tesseract-ocr`.
-No other system tool is needed: pdfplumber renders the pages itself, so
-Poppler and `pdf2image` are not required.
-
-## Tests
-
-After `bash start.sh` has created `.venv` (or after `pip install -r requirements.txt`):
+## Accuracy Evaluation
 
 ```bash
-.venv/bin/python -m pytest
+.venv/bin/python -m scripts.evaluate --dir data/handwritten     # 15 hand-authored invoices
+.venv/bin/python -m scripts.evaluate --count 400 --seed 1001    # 400 generated invoices
 ```
 
-On Windows use `.venv\Scripts\python -m pytest`. The tests need no network.
-They take about a minute, most of it in `tests/test_generated.py`, which
-renders 160 synthetic PDFs. For the fast suite (about 10 seconds), run
-`python -m pytest --deselect tests/test_generated.py`.
+On Windows, use `.venv\Scripts\python` instead. The evaluator scores each
+field by exact match and lists every miss. All of this data was made for the
+project, so the scores don't measure accuracy on real invoices.
+[DATA.md](DATA.md) explains the data, the method and the current results.
 
-| File | Covers |
-|---|---|
-| `tests/test_dates.py` | date formats, day/month ambiguity |
-| `tests/test_amounts.py` | number formats (1,234.56 / 1.234,56 / 1,23,456.00 / ¥45,000), currency markers |
-| `tests/test_vendors.py` | vendor name variants, typos, look-alike companies that must stay `unknown` |
-| `tests/test_rules.py` | business rules O1 to O5, the vendor-country date rule, invalid dates, supplier vs customer, all five currencies, split GST, item-table traps |
-| `tests/test_ocr.py` | when OCR runs (text, scanned and mixed PDFs), OCR unavailable or failing, unreadable scans, pixel-to-point conversion, existing rules on OCR output; one real-Tesseract test that is skipped when Tesseract is not installed |
-| `tests/test_api.py` | the HTTP contract (`/`, `/health`, `/extract`), missing or wrong upload field, bad files, no-text PDFs, response schema, the brief's examples, the hand-authored invoices, the 1 s budget; and your own samples if `data/samples/ground_truth.json` exists |
-| `tests/test_generated.py` | accuracy floor on freshly generated invoices; non-invoices return nulls |
-| `tests/test_evaluate.py` | the scorer: a field missing from the ground truth is never counted as correct |
-| `tests/test_open_browser.py` | the start scripts listen on 0.0.0.0 but send you to http://localhost:8000 |
+## Optional: OCR for Scanned PDFs
 
-## Measuring accuracy
+Scanned and handwritten invoices are outside the assignment's scope. As an
+extra, a page with no text layer is read with Tesseract OCR when it is
+installed:
+- **Windows:** `winget install UB-Mannheim.TesseractOCR`
+- **macOS:** `brew install tesseract`
+- **Debian/Ubuntu:** `sudo apt install tesseract-ocr`
 
-```bash
-python -m scripts.evaluate --count 300 --seed 303      # generate and score 300 invoices
-python -m scripts.evaluate --dir data/handwritten       # score the hand-authored set
-python -m scripts.generate --count 50 --out data/generated   # write PDFs to look at
-```
+Restart the server after installing.
 
-`evaluate` prints exact-match accuracy per field (the brief's metric), a
-breakdown by layout, language, date format and so on, and every miss. See
-[DATA.md](DATA.md) for where the data comes from and what the numbers mean.
+OCR results get lower confidence and a warning. They take about 2 seconds per
+page, and have only been tried on clean images, not real scans. Without
+Tesseract, digital PDFs work normally.
 
-To score your own PDFs, put them in a folder with a `ground_truth.json`
-(either `{"file.pdf": {field: value, ...}}` or a list of objects with a
-`file` key) and run `python -m scripts.evaluate --dir that/folder`. A folder
-at `data/samples/` is also checked by the test suite.
+## Known Limitations
 
-## Known limitations
+- **Labels and layouts:** unfamiliar labels or layouts can be missed, mostly
+  for the invoice number and dates. Amounts are more robust because the totals
+  must add up.
+- **Confidence:** the scores are heuristic guides, not calibrated
+  probabilities.
+- **Accuracy:** it was measured on synthetic and hand-authored invoices only.
+  Real invoices will score lower.
+- **One invoice per PDF:** a file with several invoices is flagged with a
+  warning, not split.
+- **Long PDFs:** only the first 4 and last 4 pages are read.
 
-- One invoice per PDF. A file holding several invoices (for example a
-  printout of the brief's Appendix N, which shows a Northwind and a Kestrel
-  invoice) is not split. Its fields can mix the invoices, so the response
-  warns that more than one known supplier is named and halves every
-  confidence.
-- OCR (scanned pages) needs Tesseract installed separately, has only been
-  tried on clean renders rather than real scans (see DATA.md), and takes about
-  2 s per page. Scanned PDFs therefore do not meet the 1 s target. Digital
-  PDFs are unaffected, because OCR only runs on pages without a text layer.
-- Labels are matched from a fixed vocabulary (English, German, Japanese) plus
-  fallbacks. An unusual wording for the invoice number or dates can be missed.
-  Amounts are more robust because the totals have to add up.
-- Confidence scores are heuristic (label strength, position, cross-checks);
-  they are not calibrated probabilities.
-- Accuracy was measured on synthetic and hand-authored invoices only, so real
-  invoices will score lower (see DATA.md).
-- Long PDFs are read as their first 4 and last 4 pages, to stay within the
-  time budget. Reading costs about 0.1 s per dense page, so an 8-page digital
-  invoice can approach the 1 s target; single-page invoices take about 0.1 s.
-
-## How it works
+## Project Structure
 
 ```
-PDF ─▶ layout.py ─▶ extract.py ───────────────────────────────▶ JSON
-       lines of     vendor (vendors.py) → document type (doctype.py)
-       cells with   → labels → candidates (labels.py) → joint choice of
-       x positions  amounts, dates, terms, currency (amounts.py, dates.py)
+app/              the service (main.py = HTTP layer, extract.py = extraction rules,
+                  layout.py = PDF reading, static/index.html = web page)
+scripts/          generate.py (test invoices), evaluate.py (accuracy), render_text.py
+data/handwritten/ 15 sample invoices with their expected results
+tests/            automated tests (pytest)
+start.ps1         Windows start script
+start.sh          macOS / Linux / Git Bash start script
+requirements.txt  Python packages
 ```
 
-| Path | Purpose |
-|---|---|
-| `app/main.py` | HTTP layer: upload checks, error handling, the page at `/` |
-| `app/layout.py` | PDF text → lines → cells (split where the gap is wider than a space); OCR with Tesseract for pages without a text layer |
-| `app/labels.py` | label vocabulary (English, German, Japanese) with a weight per label |
-| `app/extract.py` | finds values next to / under labels, chooses between candidates, applies the rules |
-| `app/dates.py` | date parsing that keeps both readings of an ambiguous date |
-| `app/amounts.py` | number formats and currency markers |
-| `app/vendors.py` | the Appendix M table and fuzzy name matching |
-| `app/doctype.py` | invoice versus quotation / delivery note / statement (rule O4) |
-| `app/static/index.html` | the upload page |
-| `scripts/generate.py` | synthetic invoice generator (the test data) |
-| `scripts/render_text.py` | renders the hand-authored `.txt` invoices to PDF |
-| `scripts/evaluate.py` | scores the extractor with the brief's metric |
-| `scripts/open_browser.py` | opens http://localhost:8000 once the service is ready (Windows start scripts) |
-| `data/handwritten/` | 15 hand-authored invoices, their PDFs and `expected.json` |
+## More Documentation
 
-Design decisions and trade-offs are in [NOTES.md](NOTES.md); AI tool use is in [AI.md](AI.md).
+- [DATA.md](DATA.md): where the test data comes from, how it was used,
+  results, and what may break on real invoices
+- [NOTES.md](NOTES.md): design decisions, what was cut, next steps
+- [AI.md](AI.md): AI tools used during development
