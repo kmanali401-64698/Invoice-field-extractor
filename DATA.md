@@ -1,205 +1,137 @@
-# Data: where it came from, how it was used, what will break
+# Data and Evaluation
 
-The brief supplies no data beyond Appendix M (six vendors), Appendix N (two
-invoices as text) and the rules in Appendix O. Everything else here I made
-myself, in three sets that are used differently.
+## 1. Data Sources
 
-## 1. Synthetic invoices: `scripts/generate.py`
+The brief supplies no training or test invoices, only reference material.
+Every test document here was made for this project. None is a real business
+invoice or official Bruviti data.
 
-A generator builds a random invoice and then renders it to PDF with `fpdf2`, so the right answer
-is known exactly. Each document records every random choice in `meta`, so each miss can be traced back to the
-variation that caused it.
+**Reference material from the brief (not a dataset).** Appendix M lists the six
+vendors. Their country decides the day/month order of ambiguous dates, and
+their currency is the fallback when none is printed:
 
-What varies, per document:
-
-| Dimension | Values |
-|---|---|
-| Vendor | the 6 from Appendix M (90%) or one of 7 unknown companies (10%), including look-alikes that must **not** match: Northgate Supplies, Blue Ridge Freight, Sakura Foods, Meridian Consulting, Kessler Werkzeuge |
-| Vendor name as printed | upper/title case; with or without Ltd / Limited / plc / Inc / LLC / GmbH / KK / K.K. / Pvt Ltd; "Harbor" for "Harbour"; a random one-letter typo in 15% |
-| Document type | invoice (93%), quotation, delivery note (sometimes carrying an "Invoice No" reference), statement |
-| Layout | 7: label-value block, boxed header grid (labels row over values row), right-hand details column, two pairs per line (Appendix N Kestrel style), "Label: value" prose, totals as a grid, monospaced |
-| Language of labels | English; German for 60% of Meridian invoices; Japanese for 35% of Sakura invoices |
-| Label wording | 6 to 12 synonyms per field, e.g. "Invoice No", "Reference #", "Bill No", "Rechnungs-Nr.", "請求番号" |
-| Date format | by country: dd/mm/yyyy, m/d/yy, d Month yyyy, Mon d, yyyy, dd.mm.yyyy, yyyy.mm.dd, 2026年9月3日, ISO, German month names. 40% of documents force day ≤ 12, so day and month are genuinely ambiguous |
-| Due date | printed date / terms only ("Net 30", "30 days", "Zahlbar innerhalb von 14 Tagen") / both agreeing / both disagreeing (rule O1) / neither |
-| Amount format | 1,234.56, 1234.56, 1.234,56 (DE), 1,23,456.00 (IN), ¥45,000 (no decimals, rule O5) |
-| Currency marking | ISO code, symbol, or nothing printed (10%, rule O3) |
-| Tax | UK VAT 20 or 5%; US sales tax 0 to 8.875%; German MwSt 19%; Japanese consumption tax 10%; Indian CGST + SGST or IGST |
-| Distractors | PO numbers, order/delivery/ship dates, VAT and GST registration numbers, phone numbers, bank details, a "Total" column in the item table |
-| Faults | total off by a small amount in 5% (rule O2) |
-
-**Held-out wording.** Some labels are deliberately left out of the extractor's vocabulary
-(`app/labels.py`), e.g. "Our ref", "Raised on", "Settle by", "Amount owing",
-"Value of goods", "Endsumme", "Beleg-Nr.". They stand in for the brief's
-"labels you have not seen". They are flagged in `meta.holdout_labels`, so their
-effect is reported on its own line.
-
-**How it was used.**
-
-- *Development:* seed 101 (200 invoices). I read every miss and fixed its general
-  cause, never the single document.
-- *Checking for overfitting:* seeds 202, 303, 404 and 505 were scored in that
-  order, each one before looking at its misses. Seed 303 found three real bugs
-  (a German VAT ID read as tax, the buyer's address deciding the currency,
-  terms in a header grid) and seed 404 found two (a statement title merged
-  with the vendor name, a bank account number taken as an amount). Each was
-  fixed with a regression test in `tests/test_rules.py`. Seed 505 is the final
-  run, made after the last fix.
-- *Tests:* `tests/test_generated.py` generates 40 invoices (seed 31337) and fails
-  below 95% field accuracy. It also checks every non-invoice in 120 documents
-  returns nulls.
-
-## 2. Hand-written invoices: `data/handwritten/`
-
-15 invoices typed by hand as text, in layouts and wordings the generator does
-not produce. They are rendered as monospaced PDFs by `scripts/render_text.py`,
-the way the brief prints Appendix N, and their answers are in `expected.json`. They include
-both Appendix N invoices; the brief's Example 3 (unknown Indian vendor, split
-GST); a German invoice with "Rechnung", "Summe netto" and euro amounts with
-decimal commas; Japanese yen with an unseen total label ("Amount Billed"); Indian lakh
-grouping; a US header row with an unambiguous date; a delivery note, a quotation and a statement;
-an O2 arithmetic fault; an O3 no-currency invoice; an O1 terms/due-date conflict;
-and a misspelt vendor ("Kestrell Componets") with "Due upon receipt".
-
-They were scored **once, before any change made for them**: 119 of 120 fields
-correct. The miss was an invoice number printed next to the title with no label
-("INVOICE   BHL-60017"); after the fix all 120 are correct. Caveat: I wrote these
-knowing how the extractor works, so they are easier than truly unseen data.
-`tests/test_api.py` runs all 15 through the HTTP endpoint.
-
-## 3. Unit-test snippets: `tests/test_*.py`
-
-Short text invoices, built with `layout.from_text`, that each pin one behaviour:
-each Appendix O rule, the vendor-country date rule, split GST, the item-table
-"Total" trap, VAT and USt-IdNr registration numbers, and the buyer's address not
-deciding the currency. The audit added more: a known vendor named in the
-bill-to block must not become the supplier, impossible dates such as 31/02/2026
-are rejected and reported, terms without an invoice date give no due date,
-numbers from dates and IDs are never used as amounts, every currency and
-vendor, nine invoice-number labels, and no repeated warnings. Later passes
-added tests for payment instructions ("Please pay within 30 days"),
-space-separated thousands, durations and malformed numbers, a terms label
-followed by a bare number, unknown amount labels on invoices whose totals
-disagree, a zero-tax invoice, and both fixes through the API on rendered PDFs.
-
-## 4. OCR tests: `tests/test_ocr.py`
-
-There are **no genuine scanned invoices** in this project. The OCR tests build
-image-only PDFs (text drawn onto a picture with Pillow, then embedded with
-fpdf2), so they contain no text layer, just like a scan. Tesseract is then
-replaced by a stand-in that returns known words with positions, taken from
-the hand-written invoices. This checks when OCR runs (digital, scanned and
-mixed PDFs), the conversion from pixels to points, the warnings and
-confidence, failure handling, and that the extraction rules give the same
-answers on OCR words. It says nothing about how well Tesseract reads real
-scans. One test runs the real Tesseract on a rendered invoice; it is skipped
-when Tesseract is not installed.
-
-**Real-OCR measurement (Tesseract 5.4, this laptop).** Each hand-written
-invoice PDF was rendered at 200 dpi and saved as an image-only PDF, then run
-through the whole pipeline.
-
-| OCR settings | Fields correct (of 120) | Time per page |
+| Vendor | Country | Currency |
 |---|---|---|
-| First version: `--psm 11`, font size from each word's box | 93 (77.5%) | about 2.1 s |
-| `--psm 6` (whole page as one block keeps "361.60" whole) | 101 (84.2%) | about 2.0 s |
-| `--psm 6` + one font size per OCR line (final) | 110 (91.7%) | about 2.0 s |
+| Northwind Traders | United Kingdom | GBP |
+| Blue Harbour Logistics | United Kingdom | GBP |
+| Kestrel Components | United States | USD |
+| Meridian Industrial | Germany | EUR |
+| Sakura Precision | Japan | JPY |
+| Pinecrest Packaging | India | INR |
 
-The second fix was a real bug in my conversion: short words like "tax" got a
-smaller font size, which split "Sub total" into two cells. The other modes
-tried (`--psm 3`, `--psm 4`) scored 82.5% and 81.7%. These 15 documents were
-used both to choose the settings and to measure them, and they are clean
-renders, so 91.7% is an optimistic upper bound for real scans.
+Appendix N gives two example invoices as text, with expected outputs, and
+Appendix O the business rules O1 to O5.
 
-## Results (exact match per field, the brief's metric)
+**Test invoices:**
+1. **Synthetic invoices** made by `scripts/generate.py`.
+2. **15 hand-authored invoices** in `data/handwritten/`.
+3. **Two sample PDFs generated with assistance from ChatGPT**, kept outside
+   the repository: `sample_01_northwind_gbp.pdf` and
+   `sample_invoice_brightstar_gbp.pdf`.
+4. **Small test fixtures** written inside the unit tests in `tests/`.
 
-| Set | Docs | vendor | inv. no | inv. date | due date | currency | subtotal | tax | total | all fields |
-|---|---|---|---|---|---|---|---|---|---|---|
-| Synthetic seed 404 (before its 2 fixes) | 400 | 100% | 99.8% | 99.8% | 100% | 99.5% | 99.0% | 99.8% | 99.0% | **99.6%** |
-| Synthetic seed 505 (first scoring, untouched) | 400 | 100% | 100% | 100% | 100% | 100% | 99.8% | 100% | 99.8% | **99.9%** |
-| Synthetic seed 505 after the audit changes (below) | 400 | 100% | 100% | 100% | 100% | 100% | 99.5% | 100% | 99.5% | **99.9%** |
-| Synthetic seed 707, untouched, after all later fixes | 400 | 100% | 100% | 100% | 100% | 100% | 99.5% | 100% | 99.5% | **99.9%** |
-| ... of which use held-out labels | 193 | | | | | | | | | 99.7% |
-| Hand-written, first and only blind pass | 15 | 100% | 93.3% | 100% | 100% | 100% | 100% | 100% | 100% | **99.2%** |
-| Hand-written, now | 15 | | | | | | | | | 100% |
-| Supplied sample `sample_01_northwind_gbp.pdf`, via `/extract` | 1 | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | **8 / 8** |
+## 2. Data Generation and Organization
 
-Reproduce with `python -m scripts.evaluate --count 400 --seed 505` and
-`python -m scripts.evaluate --dir data/handwritten`. The slowest single
-document in these runs took 228 ms (PDF parsing included), against a budget
-of 1 s.
+**`scripts/generate.py`** builds random invoices, renders them to PDF with
+`fpdf2`, and keeps the correct answer for each one. A seed makes a run
+reproducible, and the PDFs are made in memory rather than stored. It varies:
+- **vendor:** the six known ones, or unknown companies, including look-alikes
+  such as "Northgate Supplies" that must not match;
+- **printed vendor name:** case, suffixes, "Harbor"/"Harbour", one-letter typos;
+- **layout:** 7 layouts, with 6 to 12 label wordings per field in English,
+  German and Japanese;
+- **dates:** country-specific formats, 40% of them with an ambiguous day and
+  month; payment terms versus printed due dates;
+- **amounts and currency:** formats 1,234.56 / 1.234,56 / 1,23,456.00 /
+  ¥45,000, with the currency printed as a code, a symbol, or not at all;
+- **traps:** tax types, distractors such as PO numbers and an item column
+  headed "Total", non-invoices (quotation, delivery note, statement), and
+  totals that deliberately don't add up.
 
-**What counts as an official result.** The brief gives its three examples as
-text and JSON, not as PDFs. The "Appendix N" rows here are my own renders of
-that text (`northwind_1042`, `kestrel_0311`; `unknown_vendor` follows the
-shape of Example 3), scored against the brief's published answers. All three
-are correct. No official PDFs or official ground-truth file were supplied, so
-there is no official accuracy figure. The scorer (`scripts/evaluate.py`)
-scores only fields the ground truth gives a value for, null included. A
-field missing from the labels is reported as "not scored", never as correct,
-and PDFs without labels are listed as not scored.
+Some label wordings are deliberately missing from the extractor's vocabulary,
+to stand in for labels it has never seen.
 
-**Audit changes and their cost.** A later audit found that the fallback for
-unknown total labels could take numbers from dates and IDs (the year 2026, the
-5 in "AC-5") as a subtotal or tax when an invoice had no item table. Unlabelled
-amounts are now used only when subtotal + tax = total holds, and never from
-lines that contain a date or another field's label. On seed 505 this turned 2
-correct amounts into nulls: a missed amount instead of an invented one.
+**`data/handwritten/`** holds 15 invoices written individually as `.txt` files,
+in layouts and wording the generator does not produce. `scripts/render_text.py`
+renders each one to a PDF, and `expected.json` holds the correct value of all
+eight fields for each. They cover:
+- both Appendix N examples, and an unknown vendor shaped like Example 3;
+- German decimal commas, yen without decimals, and Indian lakh grouping;
+- a delivery note, a quotation and a statement;
+- totals that don't add up, no printed currency, and a terms/due-date
+  conflict;
+- a misspelt vendor name.
 
-**Later fixes.**
-- **Payment instructions read as amounts.** "Please pay within 30 days" or
-  "Please pay by 30/11/2026" could become the total. Numbers of days and
-  dates are no longer read as amounts.
-- **Space as thousands separator.** "1 234,56" is now read as 1234.56.
-- **Seed 505 misses.** Its four remaining misses all combined an O2
-  arithmetic fault with an unknown amount label, so the "must add up" rule
-  could never be met. Investigating them showed two defects:
-  - The totals-grid fallback never ran, because the values row was mistaken
-    for a line item.
-  - Candidates were de-duplicated by value, so on a zero-tax invoice the
-    subtotal and total, the same number on two lines, could not both be kept
-    (found on seed 606).
-- **New rule.** An unlabelled amount may also be used when it is the only
-  unlabelled one of the three and sits exactly in its printed slot. It is then
-  returned as printed, with the O2 warning and low confidence.
+**The ChatGPT samples** are a Northwind invoice with Net 30 and a printed due
+date, and an invoice from an unknown vendor (Brightstar) whose customer is
+named "Northwind Services Ltd". They have no ground-truth file.
 
-Seed 505 then scored 100%, but it had been tuned on by then, so the untouched
-seed 707 in the table is the number to quote. Its 4 field misses are 2
-invoices where both the subtotal and the total use unknown labels on totals
-that deliberately do not add up. Two unlabelled amounts that do not add up
-are left empty by design rather than guessed.
+## 3. Testing and Evaluation
 
-**The supplied sample.** Only `sample_01_northwind_gbp.pdf` was available
-(`sample_02` to `sample_05` and `ground_truth.json` were not found on this
-machine). With no ground-truth file, its values were checked against what the
-PDF itself prints: NW-2087, 14/10/2026, due 13/11/2026 (agrees with Net 30),
-GBP, 244.75 + 48.95 = 293.70. All eight matched, with no warnings.
+`scripts/evaluate.py` scores the eight fields separately (vendor,
+invoice_number, invoice_date, due_date, currency, subtotal, tax, total),
+using the brief's exact-match-per-field metric:
+- strings and ISO dates must match exactly; amounts must match after rounding
+  to 2 decimals;
+- an expected `null` must be `null`;
+- a field missing from the ground truth is reported as not scored, never as
+  correct.
 
-These numbers say the extractor handles the variation **I thought of**. They
-do not predict the hidden-set score, for the reasons below.
+It prints per-field and overall accuracy and lists every miss.
 
-## What I expect to break on real data
+```bash
+python -m scripts.evaluate --dir data/handwritten
+python -m scripts.evaluate --count 400 --seed 1001
+```
 
-My generator and my extractor were written by the same person, so they share
-my assumptions. The synthetic score is an upper bound. Likely failures:
+Results from those two commands, run on 14 October 2026:
 
-- **Labels nobody listed**, where no arithmetic is available to rescue them. The invoice
-  number and dates depend on labels more than the amounts do. A wording outside
-  the vocabulary falls back to weaker rules (first unlabelled date, a "by/until" label
-  for due dates).
-- **Layouts that break cell splitting:** text set in very tight columns, values
-  printed before their labels, or labels and values in separate PDF text
-  objects that do not share a baseline.
-- **PDF text-layer quirks:** ligatures, characters with no Unicode mapping,
-  words split into single letters, or text drawn in an odd order. pdfplumber
-  sees exactly what is in the file.
-- **More than one tax, discount or shipping line** after the subtotal: the joint
-  choice assumes subtotal + tax = total, so a printed shipping charge between them
-  can make the arithmetic fail. The printed values are then still returned, with a warning.
-- **Vendors abbreviated past recognition** ("NWT Ltd") or printed only in a
-  logo image. The fuzzy match needs most of the name as text.
-- **Unknown vendors with no currency printed:** the currency is guessed only
-  from the sender's own block (country name, GST/MwSt labels), with
-  confidence 0.4 and a warning. With no such evidence it comes back null.
-- **Non-invoices titled ambiguously**, for example a "Pro forma invoice" (treated as an invoice) or
-  a credit note, which is returned as all nulls like other non-invoices.
+| Set | Fields correct |
+|---|---|
+| Hand-authored (15 invoices) | 120 / 120 |
+| Synthetic, seed 1001 (400 invoices) | 3199 / 3200 |
+| ChatGPT samples (2), against the values printed on them | 16 / 16 |
+
+The one synthetic miss is an unknown vendor with no currency printed; the
+extractor returns null rather than guessing.
+
+The pytest suite (`tests/`) checks single rules with small fixtures: number
+and date parsing, vendor matching, each Appendix O rule, and a regression case
+for every fixed bug. The API tests upload the hand-authored PDFs to
+`/extract`, and `tests/test_generated.py` fails if a fresh batch of synthetic
+invoices drops below 95% field accuracy.
+
+These results show the extractor handles the variation that was anticipated.
+The hand-authored invoices and the generator were written knowing how the
+extractor works, and the hand-authored set was also used to fix bugs; its
+first blind pass was 119/120. Passing tests is not a measure of accuracy on
+the brief's hidden invoices.
+
+## 4. Limitations
+
+Synthetic data cannot represent every real invoice, so real accuracy will be
+lower than the figures above. Likely failures:
+- **Unfamiliar labels or layouts,** especially for the invoice number and
+  dates. Amounts are protected by the subtotal + tax = total check.
+- **Formats the parser does not cover:** two-digit year-first dates
+  (`26.09.03`), amounts in brackets as negatives, "1 234.56".
+- **Vendor names abbreviated past recognition,** or printed only in a logo.
+- **Extra amount lines** (shipping, discounts, several taxes without a total
+  line). These give a "does not add up" warning.
+- **Missing or conflicting information.** Values are left null or flagged
+  rather than guessed.
+- **Malformed or encrypted PDFs.** These return empty fields with a warning.
+
+Scanned and handwritten invoices are outside the brief's scope. No scanned
+test data exists, and nothing here measures how they are read.
+
+## 5. Missing Data and Evaluation Limitations
+
+- `sample_02_kestrel_usd.pdf` to `sample_05_sakura_jpy.pdf`, their
+  `ground_truth.json`, and the `data/samples/` folder are not present. The test
+  that scores them (`test_supplied_samples_match_ground_truth`) is skipped, and
+  no result is claimed for them.
+- The two ChatGPT samples have no ground truth and were only checked against
+  their printed values.
+- The brief's hidden test invoices are not available, so the score that counts
+  for grading cannot be measured here.

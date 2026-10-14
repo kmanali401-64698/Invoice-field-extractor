@@ -1,71 +1,75 @@
-# Notes: decisions, cuts, next steps
+# Notes
+
+The service takes one digital supplier invoice PDF and returns eight fields:
+vendor, invoice number, invoice date, due date, currency, subtotal, tax and
+total. Each comes with a confidence (0 to 1), plus warnings for anything a
+person should check. Extraction is rule-based, with no model and no network
+call at request time. Run it with `bash start.sh` (`start.ps1` on Windows) and
+open http://localhost:8000; the README has the details.
 
 ## Decisions
 
-**Rules, not a trained model.** There is no training data, the hidden invoices
-use layouts we have not seen, and every field is either labelled or tied to
-other fields by arithmetic. A model trained on my own synthetic invoices would
-learn my generator's habits. Rules that follow how invoices are written
-(label then value, totals that add up) carry over better, and every answer can
-be explained.
+**Rules instead of a trained model.** There is no training data, and a model
+trained on my own synthetic invoices would mostly learn my generator. Rules
+built on how invoices are written (a label next to its value, totals that add
+up) carry over to new layouts, and each answer can be explained.
 
 **Keep the layout.** Plain PDF text loses columns, so `layout.py` keeps each
-word's x position and splits a line into cells wherever the gap is wider than
-a space. A value is then looked for after its label, in the next cell to the
-right, or in the cell below (a row of labels over a row of values).
+word's position and splits a line into cells wherever the gap is wider than a
+space. A value is looked for after its label, in the cell to the right, or in
+the cell below (a row of labels over a row of values).
 
-**Candidates, then a joint choice for amounts.** Every label hit becomes a
-scored candidate (label strength x where the value was found). Subtotal, tax
-and total are chosen together, and a combination where subtotal + tax = total
-gets a large bonus. This is what stops a line-item column headed "Total" from
-winning. Unlabelled amounts below the items can stand in when a label is a
-wording I never listed ("Amount owing"), but only if the three then add up, or
-if it is the single unlabelled one printed exactly in its slot (subtotal, tax,
-total on adjacent lines). Numbers from dates, IDs and "within 30 days" are
-never used. Printed values are returned even when they don't add up (rule
-O2), with a warning.
+**Pick the amounts together.** Every labelled number becomes a scored
+candidate, and subtotal, tax and total are chosen as a set. A set that adds up
+(within 0.01) gets a big bonus, which stops a line-item column headed "Total"
+from winning. Printed values that don't add up are returned as printed, with a
+warning (rule O2). A number with no known label is used only when the totals
+then add up, or when it sits in its exact slot below the tax line. Days
+("within 30 days"), dates and IDs are never read as amounts.
 
-**Supplier, not customer.** The vendor is matched only outside the
-bill-to / ship-to block, so an unknown supplier billing a known vendor stays
-`unknown`.
+**Ambiguous dates.** `03/09/2026` is kept as two possible dates. A date on the
+same invoice that can only be read one way (like 25/09) decides first;
+otherwise the vendor's country does (month-first for the US, day-first for the
+rest). I always warn when a date was ambiguous, although the brief's Example 1
+shows no warning.
 
-**Dates keep both readings.** `03/09/2026` is parsed as two candidates. The
-order is decided first by an unambiguous date on the same invoice (25/09 proves
-day-first), then by the vendor's country, then (unknown vendor) by the printed
-currency. Every guess is stated in `warnings`. This differs from the brief's
-Example 1, which has no warning; I chose to always say when a date was ambiguous.
+**Supplier and document type.** The vendor is matched outside the bill-to
+block, so a known vendor named as the customer is not taken for the supplier.
+Quotations, delivery notes and statements are recognised by their title, since
+a delivery note often prints "Invoice No" as a reference. For those, every
+field except the vendor is null.
 
-**Document type from the title.** A delivery note often carries "Invoice No"
-as a reference, so body words are a poor signal. The largest text, or a cell
-that is only a document-type word, decides (rule O4). Pro forma invoices are
-treated as invoices, with a warning.
+**Confidence** is a ranking signal, not a calibrated probability. It reflects
+label strength and position, rises when the arithmetic checks out, and drops
+for an ambiguous date, a currency taken from the vendor, a fuzzy vendor match
+or totals that disagree. A field that wasn't found scores 0.
 
-**Confidence** is the label's weight x where the value was found, plus a bonus
-when the arithmetic checks out. It is lowered for an ambiguous date, a guessed
-currency, a fuzzy vendor match, or totals that disagree. It is a ranking signal,
-not a calibrated probability, and I have not tuned it against real data. A
-field that was not found scores 0. On a non-invoice, the deliberately empty
-fields score 0.9, meaning "confident this should be empty".
+## Testing and limits
 
-## What I cut, and why
+The pytest suite runs offline and passes on Windows. An earlier full run also
+passed in a Linux container, using a copy of the project folder rather than a
+fresh `git clone`, which has not been tested. Accuracy was
+measured on hand-authored and generated invoices made for this project, so the
+DATA.md figures are an upper bound, not a real-world result. A single digital
+invoice takes about 0.1 s through the API on my laptop.
 
-- **OCR is optional:** the brief puts scans out of scope, so OCR was added
-  later as an optional extra (Tesseract, in `layout.py`). It only runs on pages
-  with no text layer and turns its words into the same positioned words as
-  pdfplumber, so nothing downstream changed. Without Tesseract the service
-  still starts. Its accuracy is untested on real scans.
-- **Line items:** not in the response schema.
-- **Calibrated confidence:** this needs real labelled invoices, and I have none.
-- **Learned label weights** (e.g. logistic regression over label/position
-  features): only worth it with real data. On synthetic data it would fit the
-  generator.
+Labels outside the vocabulary can still be missed, mostly for invoice numbers
+and dates. A PDF holding several invoices is flagged, not split. Long PDFs
+cost about 0.1 s per page.
+
+## What I cut
+
+- **Scanned invoices** (out of scope in the brief). There is optional
+  Tesseract OCR for pages with no text layer, but it takes about 2 s per page
+  and was only tried on clean renders, not real scans.
+- **Line items**, because they aren't in the response schema.
+- **Calibrated confidence and learned label weights.** Both need real labelled
+  invoices; on synthetic data they would fit my generator.
 
 ## What I would do next
 
-1. Collect 50 to 100 real invoices from these six vendors and score them. That
-   is the only number that would predict the hidden-set score.
-2. Use font and position features (bold, right-aligned, bottom of page) to
-   rank total candidates, instead of only label words and arithmetic.
-3. Calibrate confidence on that real set, and pick a review threshold (for
-   example, send anything under 0.7 to the second checker).
-4. Test OCR on real scanned invoices; add deskewing if scans are rotated.
+1. Score 50 to 100 real invoices from the six vendors. That is the only number
+   that would predict the hidden-set score.
+2. Use font and position (bold, right-aligned, bottom of page) to rank total
+   candidates.
+3. Calibrate confidence on those real invoices and set a review threshold.

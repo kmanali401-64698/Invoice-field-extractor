@@ -53,4 +53,16 @@ fi
 # Virtual environments made by tools such as uv have no pip until asked for one.
 "${RUN[@]}" -m pip --version >/dev/null 2>&1 || "${RUN[@]}" -m ensurepip --upgrade >/dev/null
 "${RUN[@]}" -m pip install --quiet --disable-pip-version-check ${PIP_USER_FLAG:-} -r requirements.txt
+
+echo ""
+echo "  Invoice extractor: open http://localhost:8000 in your browser."
+echo "  (Uvicorn prints http://0.0.0.0:8000 below: that is the address it listens"
+echo "   on, meaning every network interface, not a page you can open.)"
+echo ""
+# On Windows (Git Bash) open the page automatically once it is ready.
+case "${OSTYPE:-}" in
+  msys* | cygwin*) "${RUN[@]}" scripts/open_browser.py & ;;
+esac
+
+# 0.0.0.0 so the service is also reachable from outside a container or VM.
 exec "${RUN[@]}" -m uvicorn app.main:app --host 0.0.0.0 --port 8000

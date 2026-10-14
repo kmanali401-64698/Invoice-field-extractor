@@ -16,24 +16,35 @@ the first install only. The running service itself needs no network. From
 the repository root:
 
 ```bash
-./start.sh
+bash start.sh
 ```
 
 This creates `.venv` (or reuses a working one), installs `requirements.txt`
-into it and starts the service on **port 8000**. Verified from a clean copy
-(no `.venv`) on Linux, in a `python:3.12-slim` container where `./start.sh`
-installed everything and answered `/health` after about 110 s (first install,
-mostly downloads), and on Windows with Git Bash and with `start.ps1`. Later
-runs start in a few seconds.
+into it and starts the service on **port 8000**. Running it through `bash`
+works whether or not the file is marked executable after cloning. Later runs
+start in a few seconds.
 
-- If `start.sh` is not executable after cloning: `bash start.sh`
-- To use a specific interpreter: `PYTHON=python3.12 ./start.sh`
+What has been tested: a copy of the project folder (no `.venv`, not a git
+clone) in a Linux `python:3.12-slim` container, where the script installed
+everything and answered `/health` after about 110 s (first install, mostly
+downloads), and on Windows with Git Bash and with `start.ps1`. A fresh
+`git clone` on a clean machine has not been tested.
+
+- To use a specific interpreter: `PYTHON=python3.12 bash start.sh`
 - Windows (PowerShell): `powershell -ExecutionPolicy Bypass -File start.ps1`.
   Git Bash on Windows can also run `bash start.sh`.
 
-Open http://localhost:8000 for the upload page: choose a PDF, press
+Open **http://localhost:8000** for the upload page: choose a PDF, press
 **Extract**, and the fields, confidences, warnings and raw JSON appear below.
-Errors (for example a non-PDF file) are shown in the status line.
+Errors (for example a non-PDF file) are shown in the status line. On Windows
+the start scripts open this page for you as soon as the service is ready (set
+`NO_BROWSER=1` to stop that).
+
+The terminal will also show `Uvicorn running on http://0.0.0.0:8000`. That
+is the address the server *listens* on (every network interface, so it can
+be reached from a container or another machine). It is not a page a browser
+can open: clicking it gives `ERR_ADDRESS_INVALID`. Use http://localhost:8000
+or http://127.0.0.1:8000.
 
 Once it is up:
 
@@ -126,7 +137,7 @@ Poppler and `pdf2image` are not required.
 
 ## Tests
 
-After `./start.sh` has created `.venv` (or after `pip install -r requirements.txt`):
+After `bash start.sh` has created `.venv` (or after `pip install -r requirements.txt`):
 
 ```bash
 .venv/bin/python -m pytest
@@ -144,15 +155,16 @@ renders 160 synthetic PDFs. For the fast suite (about 10 seconds), run
 | `tests/test_vendors.py` | vendor name variants, typos, look-alike companies that must stay `unknown` |
 | `tests/test_rules.py` | business rules O1 to O5, the vendor-country date rule, invalid dates, supplier vs customer, all five currencies, split GST, item-table traps |
 | `tests/test_ocr.py` | when OCR runs (text, scanned and mixed PDFs), OCR unavailable or failing, unreadable scans, pixel-to-point conversion, existing rules on OCR output; one real-Tesseract test that is skipped when Tesseract is not installed |
-| `tests/test_api.py` | the HTTP contract (`/`, `/health`, `/extract`), missing or wrong upload field, bad files, no-text PDFs, response schema, the brief's examples, the hand-written invoices, the 1 s budget; and your own samples if `data/samples/ground_truth.json` exists |
+| `tests/test_api.py` | the HTTP contract (`/`, `/health`, `/extract`), missing or wrong upload field, bad files, no-text PDFs, response schema, the brief's examples, the hand-authored invoices, the 1 s budget; and your own samples if `data/samples/ground_truth.json` exists |
 | `tests/test_generated.py` | accuracy floor on freshly generated invoices; non-invoices return nulls |
 | `tests/test_evaluate.py` | the scorer: a field missing from the ground truth is never counted as correct |
+| `tests/test_open_browser.py` | the start scripts listen on 0.0.0.0 but send you to http://localhost:8000 |
 
 ## Measuring accuracy
 
 ```bash
 python -m scripts.evaluate --count 300 --seed 303      # generate and score 300 invoices
-python -m scripts.evaluate --dir data/handwritten       # score the hand-written set
+python -m scripts.evaluate --dir data/handwritten       # score the hand-authored set
 python -m scripts.generate --count 50 --out data/generated   # write PDFs to look at
 ```
 
@@ -172,24 +184,16 @@ at `data/samples/` is also checked by the test suite.
   invoice) is not split. Its fields can mix the invoices, so the response
   warns that more than one known supplier is named and halves every
   confidence.
-- OCR (scanned pages) needs Tesseract installed separately. **No genuine
-  scanned invoices were available.** It was measured with Tesseract 5.4 on
-  image-only copies of the 15 hand-written invoices: clean, straight renders
-  with no scanner noise. 110 of 120 fields were right (91.7%), against 100%
-  from their text layer. The misses were OCR character errors: "₹" read as
-  "7", "NW" as "NwW", a euro amount misread. Real scans (blur, skew, stamps,
-  handwriting, which the brief excludes) will do worse. When a misread breaks
-  the totals, the "does not add up" warning flags it.
-- OCR takes about 2 seconds per scanned page (measured 1.5 to 3.0 s per
-  request on this laptop), so scanned PDFs do **not** meet the 1 s budget the
-  brief sets for digital PDFs. Digital PDFs are unaffected (about 0.05 s):
-  OCR only runs on pages without a text layer.
+- OCR (scanned pages) needs Tesseract installed separately, has only been
+  tried on clean renders rather than real scans (see DATA.md), and takes about
+  2 s per page. Scanned PDFs therefore do not meet the 1 s target. Digital
+  PDFs are unaffected, because OCR only runs on pages without a text layer.
 - Labels are matched from a fixed vocabulary (English, German, Japanese) plus
   fallbacks. An unusual wording for the invoice number or dates can be missed.
   Amounts are more robust because the totals have to add up.
 - Confidence scores are heuristic (label strength, position, cross-checks);
   they are not calibrated probabilities.
-- Accuracy was measured on synthetic and hand-written invoices only, so real
+- Accuracy was measured on synthetic and hand-authored invoices only, so real
   invoices will score lower (see DATA.md).
 - Long PDFs are read as their first 4 and last 4 pages, to stay within the
   time budget. Reading costs about 0.1 s per dense page, so an 8-page digital
@@ -198,10 +202,10 @@ at `data/samples/` is also checked by the test suite.
 ## How it works
 
 ```
-PDF ─▶ layout.py ─▶ doctype.py ─▶ vendors.py ─▶ extract.py ─▶ JSON
-       lines of     invoice or    fuzzy match     labels → candidates,
-       cells with   quotation /   to Appendix M   joint choice of amounts,
-       x positions  delivery note                 dates, terms, currency
+PDF ─▶ layout.py ─▶ extract.py ───────────────────────────────▶ JSON
+       lines of     vendor (vendors.py) → document type (doctype.py)
+       cells with   → labels → candidates (labels.py) → joint choice of
+       x positions  amounts, dates, terms, currency (amounts.py, dates.py)
 ```
 
 | Path | Purpose |
@@ -216,8 +220,9 @@ PDF ─▶ layout.py ─▶ doctype.py ─▶ vendors.py ─▶ extract.py ─�
 | `app/doctype.py` | invoice versus quotation / delivery note / statement (rule O4) |
 | `app/static/index.html` | the upload page |
 | `scripts/generate.py` | synthetic invoice generator (the test data) |
-| `scripts/render_text.py` | renders the hand-written `.txt` invoices to PDF |
+| `scripts/render_text.py` | renders the hand-authored `.txt` invoices to PDF |
 | `scripts/evaluate.py` | scores the extractor with the brief's metric |
-| `data/handwritten/` | 15 hand-written invoices, their PDFs and `expected.json` |
+| `scripts/open_browser.py` | opens http://localhost:8000 once the service is ready (Windows start scripts) |
+| `data/handwritten/` | 15 hand-authored invoices, their PDFs and `expected.json` |
 
 Design decisions and trade-offs are in [NOTES.md](NOTES.md); AI tool use is in [AI.md](AI.md).

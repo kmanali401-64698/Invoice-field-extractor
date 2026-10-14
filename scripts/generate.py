@@ -471,7 +471,7 @@ class Renderer:
             return text
         return text.replace("€", "EUR ").replace("₹", "Rs.").replace("ß", "ss").encode("latin-1", "replace").decode("latin-1")
 
-    def text(self, x: float, y: float, s: str, size: float = 10, bold: bool = False, align: str = "L", w: float = 0) -> None:
+    def text(self, x: float, y: float, s: str, size: float = 10, bold: bool = False, align: str = "L") -> None:
         s = self._safe(s)
         font = self._font_for(s)
         self.pdf.set_font(font, "B" if bold and font in ("u", "helvetica") else "", size)
